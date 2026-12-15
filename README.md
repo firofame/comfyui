@@ -17,7 +17,7 @@ uv run modal serve main.py
 1. Modal builds the image. The first build downloads **Qwen-Image 2.1** into the `comfyui-models` volume, which also stores your LoRAs and other models; later runs reuse it.
 2. Terminal outputs a secure URL like:
    ```text
-   https://<username>--comfyui-server-comfyui-ui-dev.modal.run
+   https://<username>--comfyui-ui-dev.modal.run
    ```
 3. Open the URL to start a GPU container (**NVIDIA L4**) with the ComfyUI web UI. It needs the proxy auth headers described in section 2.
 4. When finished, press `Ctrl+C` in your terminal to shut down the container and stop billing.
@@ -34,7 +34,7 @@ uv run modal deploy main.py
 
 Modal will print your permanent production URL:
 ```text
-https://<username>--comfyui-server-comfyui-ui.modal.run
+https://<username>--comfyui-ui.modal.run
 ```
 Whenever you visit this URL, Modal starts a GPU container. After 60 seconds of inactivity, it automatically scales down to save costs.
 
@@ -48,7 +48,7 @@ Modal proxy auth headers are rejected with HTTP 401 (nobody else can use your GP
 2. Send them as `Modal-Key` and `Modal-Secret` headers on every request:
    ```bash
    curl -H "Modal-Key: $TOKEN_ID" -H "Modal-Secret: $TOKEN_SECRET" \
-     https://<username>--comfyui-server-comfyui-ui.modal.run
+     https://<username>--comfyui-ui.modal.run
    ```
 3. For the browser UI, add the same two headers for `*.modal.run` with a
    header-injection extension (e.g. ModHeader) or a local proxy such as
