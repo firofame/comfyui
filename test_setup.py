@@ -136,6 +136,24 @@ class DownloadTests(unittest.TestCase):
                 main.download_model.local("example/base-model", "model.safetensors")
 
 
+class DownloadModelsTests(unittest.TestCase):
+    def test_replaces_dangling_symlink(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(main, "MODELS_DIR", str(root / "models")))
+        self.enterContext(patch.object(main.modal.Volume, "from_name"))
+        cached = root / "cache" / "model.safetensors"
+        cached.parent.mkdir()
+        cached.write_bytes(b"weights")
+        dest = root / "models" / "checkpoints" / "model.safetensors"
+        dest.parent.mkdir(parents=True)
+        dest.symlink_to(root / "cache" / "gone.safetensors")
+        hub = Mock(hf_hub_download=Mock(return_value=str(cached)))
+        with patch.dict("sys.modules", {"huggingface_hub": hub}):
+            main.download_models("example/repo", [("model.safetensors", "checkpoints")], str(root / "hub"))
+        hub.hf_hub_download.assert_called_once()
+        self.assertEqual(dest.read_bytes(), b"weights")
+
+
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         path = Path(__file__).parent / "workflows" / "aaliya_zimage_lora.json"
