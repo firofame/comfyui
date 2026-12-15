@@ -44,6 +44,22 @@ https://<username>--comfyui-server-comfyui-ui.modal.run
 ```
 Whenever you visit this URL, Modal wakes up your GPU container in seconds. After 3 minutes of inactivity, it automatically scales down to save costs.
 
+### Access (Proxy Auth)
+
+The web endpoint uses `requires_proxy_auth=True`, so requests without valid
+Modal proxy auth headers are rejected with HTTP 401 (nobody else can use your GPU).
+
+1. Create a token in the Modal dashboard: **Settings → Proxy Auth Tokens → New Token**.
+   You get a `Token ID` (`wk-...`) and `Token Secret` (`ws-...`).
+2. Send them as `Modal-Key` and `Modal-Secret` headers on every request:
+   ```bash
+   curl -H "Modal-Key: $TOKEN_ID" -H "Modal-Secret: $TOKEN_SECRET" \
+     https://<username>--comfyui-server-comfyui-ui.modal.run
+   ```
+3. For the browser UI, add the same two headers for `*.modal.run` with a
+   header-injection extension (e.g. ModHeader) or a local proxy such as
+   `mitmproxy`, then open the URL normally.
+
 ---
 
 ## 3. Selecting Different GPUs & Snapshots

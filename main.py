@@ -43,12 +43,15 @@ def download_models(repo_id: str, files: list[tuple[str, str]], cache_dir: str):
     volume = modal.Volume.from_name("comfyui-models")
     for repo_path, subfolder in files:
         filename = os.path.basename(repo_path)
-        dest_dir = f"/root/ComfyUI/models/{subfolder}"
+        dest_dir = f"{MODELS_DIR}/{subfolder}"
         os.makedirs(dest_dir, exist_ok=True)
         dest = os.path.join(dest_dir, filename)
-        if os.path.lexists(dest):
+        if os.path.exists(dest):
             print(f"model already present: {dest}")
             continue
+        if os.path.islink(dest):
+            # Dangling symlink (e.g. cache entry was removed): drop it and relink.
+            os.unlink(dest)
 
         cached = hf_hub_download(
             repo_id=repo_id,
@@ -208,7 +211,7 @@ def prepare_lora(source_volume: str, source_path: str, filename: str):
     volumes={"/root/ComfyUI/models": models},
 )
 @modal.concurrent(max_inputs=100)
-@modal.web_server(8188, startup_timeout=300)
+@modal.web_server(8188, startup_timeout=300, requires_proxy_auth=True)
 def ui():
     install_workflows()
     install_inputs()
