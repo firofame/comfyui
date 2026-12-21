@@ -1,13 +1,8 @@
 # Handover
 
-ComfyUI on Modal with a persistent model volume and proxy auth.
-
-## Decisions (why)
-
-- Proxy auth is required on the endpoint, so the public Modal URL isn't open to anyone.
-- Dangling model symlinks are relinked on start, because volume paths can change between runs.
-- README sections for features that did not exist were removed rather than built.
+What the code can't tell you: options we rejected, and why. The code already shows what we chose.
 
 ## Rejected options
 
-- None recorded yet. Add them here as they come up.
+- Leaving the Modal endpoint open: the public URL is behind proxy auth.
+- Building the README features that did not exist: the sections were removed instead.
