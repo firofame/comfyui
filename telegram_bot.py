@@ -219,7 +219,8 @@ def webhook():
     @api.post("/")
     async def receive(request: Request):
         given = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "").encode()
-        if not hmac.compare_digest(given, expected):
+        # An empty secret would match a request without the header.
+        if not expected or not hmac.compare_digest(given, expected):
             raise HTTPException(403)
         parsed = parse_update(await request.json(), allowed)
         if parsed is None:
