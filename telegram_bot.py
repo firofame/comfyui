@@ -35,8 +35,9 @@ SIZES = {"square": (1024, 1024), "tall": (832, 1216), "wide": (1216, 832)}
 MAX_PROMPT = 1500
 # The LoRA is of a real person, so sexual prompts are refused.
 BLOCKED = re.compile(
-    r"\b(nud\w*|naked|nsfw|topless|undress\w*|unclothed|lingerie|bikini|underwear|bra|panties"
-    r"|sex\w*|erotic\w*|porn\w*|seductive\w*|cleavage|breasts?|nipples?|genital\w*|fetish\w*)\b",
+    r"\b(nud\w*|naked|nsfw|topless|undress\w*|unclothed|lingerie|bikinis?|underwear|bras?"
+    r"|pant(?:y|ies)|thongs?|(?:no|without)(?: \w+)? cloth(?:es|ing)|bare[- ]?(?:chest|breast)\w*"
+    r"|sex\w*|erotic\w*|porn\w*|seductive\w*|sensual\w*|cleavage|breasts?|boob\w*|nipples?|genital\w*|fetish\w*)\b",
     re.IGNORECASE,
 )
 HELP = (

@@ -32,9 +32,13 @@ class ParseTests(unittest.TestCase):
             self.assertEqual(self.parse(text), ("7", "help", ""))
 
     def test_sexual_prompts_are_refused(self):
-        for text in ("nude portrait", "/tall in a BIKINI", "sexy pose"):
+        for text in (
+            "nude portrait", "/tall in a BIKINI", "sexy pose", "two bikinis",
+            "without any clothes", "wearing no clothes", "big boobs",
+        ):
             self.assertEqual(self.parse(text), ("7", "blocked", ""))
-        self.assertEqual(self.parse("brave hiker, vibrant dress")[1], "square")
+        for text in ("brave hiker, vibrant dress", "colourful clothes, pants, no hat"):
+            self.assertEqual(self.parse(text)[1], "square")
 
 
 class GraphTests(unittest.TestCase):

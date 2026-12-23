@@ -114,7 +114,7 @@ or validate LoRA keys against a remote ComfyUI installation.
 
 `telegram_bot.py` is a private bot: send it a description, get a picture made with
 an installed Qwen-Image LoRA. It is a separate Modal app, answers only the chat IDs
-you list, refuses sexual prompts, and runs a GPU only while making pictures (plus
+you list, refuses sexual prompts with a simple English word filter, and runs a GPU only while making pictures (plus
 60 idle seconds). Pictures are not kept on Modal.
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and install the LoRA with
