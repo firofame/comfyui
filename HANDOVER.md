@@ -16,7 +16,7 @@ Identity LoRA of one adult, 29 photos, trained 2026-12-23 with ostris ai-toolkit
 | Z-Image, LoRA rank 32 | not run | not run | Rejected early: well behind both LoKr runs in the training samples |
 
 - **Not a one-variable test**: each model used its own recipe. The Qwen LoRA runs also differed from the LoKr run in optimizer (`adamw8bit`), weight decay (1e-4) and resolutions (no 512), so the gain is not proven to come from LoKr alone.
-- **Licence did not decide it**: Qwen-Image 2.1 (Qwen Research License) and Ideogram 4.6 are both non-commercial without a separate agreement.
+- **Licence is no reason to prefer Qwen**: Qwen-Image 2.1 (Qwen Research License) needs a separate licence for any commercial use, while Ideogram 4.6 allows some commercial use under US$1M annual revenue. Check both before using pictures commercially.
 - **A bigger GPU than the L40S**: training used 22-24 GB at 99-100% load, so more memory would not help. A 24 GB card is too tight. Not benchmarked. Runs cost roughly $1.50-4 each.
 - **Discord instead of Telegram for the bot**: Telegram is simpler to set up for a private bot.
 
