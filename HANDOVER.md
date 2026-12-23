@@ -28,3 +28,17 @@ Identity LoRA of one adult, 29 photos, trained 2026-12-23 with ostris ai-toolkit
 - Captions name the trigger, clothing and setting, and leave the face undescribed.
 - Test on scenes that are not in the dataset: close-ups looked good in every run and hid the full-body weakness. Side views score low even when they look right.
 - To only sample an existing LoRA with ai-toolkit, use `pretrained_lora_path`, `force_first_sample: true` and `steps: 1`. The step count restarts at 0, so a higher value trains again.
+
+## Adding full-body and side-view photos made it worse
+
+Retrained 2026-12-23 with the same settings and only the photos changed: 24 of the 29 kept, 16 added (full body, side views, looking down), 40 in total, about 30% full body. Rejected, and the earlier model stays installed.
+
+| Model | Seed set 1 | Seed set 2 | Full body (1 / 2) |
+|---|---|---|---|
+| 29 photos | 0.75 | 0.79 | 0.76 / 0.68 |
+| 40 photos, final step | 0.69 | 0.67 | 0.60 / 0.31 |
+
+- Steps 1000 and 1500 scored no better. Blind A/B judging agreed with the score: 12 scenes to the old model, 1 to the new, 3 ties, and the old one won all four full-body scenes.
+- The new model turned the face away or hid it more often: one full-body picture showed her back, another a covered face. Likely cause, not proven: many added photos had a turned or lowered face, and the full-body ones had faces only 110-180 px wide.
+- Next time, add only a few photos at once, favour ones facing the camera with a large face, and keep profiles rare.
+- Always use two seed sets: the same model's average moved by 0.03 between them, and its full-body average by 0.08.
