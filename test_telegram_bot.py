@@ -1,7 +1,7 @@
 import io
 import unittest
 import urllib.error
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import telegram_bot as bot
 
@@ -60,6 +60,42 @@ class TelegramTests(unittest.TestCase):
             bot.telegram("sendMessage", {})
         self.assertNotIn("TOKEN", str(caught.exception))
         self.assertIn("400 why", str(caught.exception))
+
+
+class GeneratorTests(unittest.TestCase):
+    def run_generate(self, server, comfy):
+        generator = bot.Generator()
+        with (
+            patch.dict("os.environ", LORA_NAME="my.safetensors"),
+            patch("telegram_bot.subprocess.Popen", return_value=server) as popen,
+            patch("telegram_bot.comfy", side_effect=comfy),
+            patch("telegram_bot.telegram") as telegram,
+        ):
+            try:
+                generator.generate.local("7", "a cat", "square")
+            finally:
+                self.popen, self.sent = popen, [call.args[0] for call in telegram.call_args_list]
+
+    def test_sends_the_picture(self):
+        server = Mock(**{"poll.return_value": None})
+        history = b'{"id": {"outputs": {"save": {"images": [{"filename": "a.png"}]}}}}'
+        self.run_generate(server, [b"{}", b'{"prompt_id": "id"}', history, b"png"])
+        self.assertEqual(self.sent, ["sendPhoto"])
+        server.kill.assert_not_called()
+
+    def test_failed_start_is_reported_and_not_left_running(self):
+        server = Mock(**{"poll.return_value": 1})
+        with self.assertRaisesRegex(RuntimeError, "did not start"):
+            self.run_generate(server, ConnectionRefusedError())
+        self.assertEqual(self.sent, ["sendMessage"])
+        server.kill.assert_called_once()
+
+    def test_hung_comfyui_is_killed(self):
+        server = Mock(**{"poll.return_value": None})
+        with self.assertRaises(TimeoutError):
+            self.run_generate(server, [b"{}", TimeoutError()])
+        self.assertEqual(self.sent, ["sendMessage"])
+        server.kill.assert_called_once()
 
 
 if __name__ == "__main__":

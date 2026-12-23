@@ -156,16 +156,19 @@ def comfy(path: str, payload: dict | None = None) -> bytes:
 @app.cls(
     image=image.add_local_python_source("main"),
     gpu="L40S",
-    timeout=600,
-    startup_timeout=600,
+    timeout=960,  # covers start(), render() and the Telegram calls
     scaledown_window=60,
     max_containers=1,
     volumes={"/root/ComfyUI/models": models},
     secrets=[secret],
 )
 class Generator:
-    @modal.enter()
+    server = None
+
+    # Not a modal.enter hook: Modal restarts containers that fail there forever, on a paid GPU.
     def start(self):
+        if self.server and self.server.poll() is None:
+            return
         self.server = subprocess.Popen(
             ["python", "main.py", "--port", "8188"], cwd="/root/ComfyUI"
         )
@@ -197,9 +200,14 @@ class Generator:
     @modal.method()
     def generate(self, chat_id: str, prompt: str, size: str):
         try:
+            self.start()
             picture = self.render(os.environ.get("PROMPT_PREFIX", "") + prompt, size)
             telegram("sendPhoto", {"chat_id": chat_id}, picture)
         except Exception:
+            # ComfyUI may be hung or still busy, so the next picture gets a fresh one.
+            if self.server:
+                self.server.kill()
+                self.server.wait()
             telegram(
                 "sendMessage",
                 {"chat_id": chat_id, "text": "Sorry, that one failed. Please try again."},
