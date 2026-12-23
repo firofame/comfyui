@@ -4,4 +4,25 @@ Only what the code, README and git history can't tell you: options rejected in d
 
 ## Rejected options
 
-- None recorded yet.
+Identity LoRA of one adult, 29 photos, trained 2026-12-23 with ostris ai-toolkit 0.14.6 on an L40S. Scores are the average face match (SFace cosine) over the same 8 new scenes, one image each; the training photos themselves score 0.83, so treat gaps under about 0.05 as a tie.
+
+| Option | All scenes | Full body | Outcome |
+|---|---|---|---|
+| Qwen-Image 2.1, LoKr factor 4 | 0.76 | 0.76 | **Chosen** |
+| Ideogram 4.6, LoRA rank 32 | 0.79 | 0.72 | Rejected: level with Qwen once one side-view scene is left out, and it needs structured JSON prompts and has a gated, non-commercial licence |
+| Qwen-Image 2.1, LoRA rank 32, sigmoid | 0.71 | 0.56 | Rejected: weaker faces in full-body shots |
+| MOSS-Image Base, LoKr factor 4 | 0.69 | 0.64 | Rejected; also needs a newer ComfyUI than the cached Modal image had |
+| Qwen-Image 2.1, LoRA rank 32, shift | not run | not run | Rejected early: behind sigmoid in the training samples up to step 1500 |
+| Z-Image, LoRA rank 32 | not run | not run | Rejected early: well behind both LoKr runs in the training samples |
+
+- **A bigger GPU than the L40S**: training used 22-24 GB at 99-100% load, so more memory would not help. A 24 GB card is too tight. Not benchmarked. Runs cost roughly $1.50-4 each.
+- **Discord instead of Telegram for the bot**: Telegram is simpler to set up for a private bot.
+
+## Training settings that won
+
+`network: {type: lokr, lokr_full_rank: true, lokr_factor: 4}`, `optimizer: automagic3`, `lr: 1e-4`, `weight_decay: 2e-4`, `timestep_type: sigmoid`, `content_or_style: balanced`, batch 1, resolutions 512 + 768 + 1024, caption dropout 0.05, 2000 steps, model `Comfy-Org/Qwen-Image-2.1` (arch `qwen_image_2`, `convrot8` for transformer and text encoder). Mostly from [a Reddit post](https://www.reddit.com/r/StableDiffusion/comments/1worox0/); the step count and caption dropout are ours.
+
+- Most of the likeness was there by step 500-1000; later steps mainly helped full-body shots.
+- Captions name the trigger, clothing and setting, and leave the face undescribed.
+- Test on scenes that are not in the dataset: close-ups looked good in every run and hid the full-body weakness. Side views score low even when they look right.
+- To only sample an existing LoRA with ai-toolkit, use `pretrained_lora_path`, `force_first_sample: true` and `steps: 1`. The step count restarts at 0, so a higher value trains again.
