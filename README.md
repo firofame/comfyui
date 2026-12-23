@@ -110,6 +110,36 @@ or validate LoRA keys against a remote ComfyUI installation.
 
 ---
 
+## Telegram Bot (optional)
+
+`telegram_bot.py` is a private bot: send it a description, get a picture made with
+an installed Qwen-Image LoRA. It is a separate Modal app, answers only the chat IDs
+you list, refuses sexual prompts with a simple English word filter, and runs a GPU
+only while making pictures (plus 60 idle seconds). Pictures are not kept on Modal.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and install the LoRA with
+   `prepare_lora`.
+2. Create a Modal secret named `comfyui-telegram`:
+
+   | Key | Value |
+   |---|---|
+   | `TELEGRAM_BOT_TOKEN` | Token from BotFather |
+   | `TELEGRAM_WEBHOOK_SECRET` | Any long random string (letters, digits, `_`, `-`) |
+   | `ALLOWED_CHAT_IDS` | Comma-separated chat IDs that may use the bot |
+   | `LORA_NAME` | Filename in `loras/` |
+   | `PROMPT_PREFIX` | Text put before every prompt, such as the LoRA trigger |
+
+3. Deploy it and connect Telegram:
+
+   ```bash
+   uv run modal deploy telegram_bot.py
+   uv run modal run telegram_bot.py::set_webhook
+   ```
+
+To stop it, run `uv run modal app stop comfyui-telegram`.
+
+---
+
 ## Project Structure
 
 ```
@@ -119,6 +149,7 @@ comfyui/
 ├── pyproject.toml     # uv project definition
 ├── README.md          # Guide & documentation
 ├── main.py            # Modal serverless ComfyUI app & download CLI
+├── telegram_bot.py    # Optional private Telegram bot
 └── workflows/         # Saved ComfyUI workflow JSONs
     └── README.md
 ```
