@@ -1,4 +1,5 @@
 import io
+import json
 import unittest
 import urllib.error
 from unittest.mock import Mock, patch
@@ -6,41 +7,102 @@ from unittest.mock import Mock, patch
 import telegram_bot as bot
 
 
-def message(text, chat_id=7, kind="private"):
-    return {"message": {"chat": {"id": chat_id, "type": kind}, "text": text}}
+def message(text, chat_id=7, kind="private", **extra):
+    return {"message": {"chat": {"id": chat_id, "type": kind}, "text": text, **extra}}
+
+
+def tap(data, chat_id=7, **content):
+    chat = {"id": chat_id, "type": "private"}
+    return {"callback_query": {"id": "q", "data": data, "message": {"chat": chat, **content}}}
+
+
+def picture(caption, size, seed, is_bot=True):
+    buttons = bot.picture_buttons(size, seed)
+    return {"caption": caption, "reply_markup": buttons, "from": {"is_bot": is_bot}}
 
 
 class ParseTests(unittest.TestCase):
     def parse(self, *args, **kwargs):
-        return bot.parse_update(message(*args, **kwargs), {"7"})
+        chat_id, order = bot.parse_update(message(*args, **kwargs), {"7"})
+        self.assertEqual(chat_id, "7")
+        return order
+
+    def tap(self, *args, **kwargs):
+        return bot.parse_update(tap(*args, **kwargs), {"7"})[1]
 
     def test_ignores_strangers_groups_and_other_updates(self):
-        self.assertIsNone(self.parse("a cat", chat_id=8))
-        self.assertIsNone(self.parse("a cat", kind="group"))
-        self.assertIsNone(bot.parse_update({"edited_message": {}}, {"7"}))
+        for update in (
+            message("a cat", chat_id=8),
+            message("a cat", kind="group"),
+            tap("tall:new:photo", chat_id=8, caption="a cat"),
+            {"callback_query": {"id": "q", "data": "x"}},
+            {"edited_message": {}},
+        ):
+            self.assertIsNone(bot.parse_update(update, {"7"}))
         self.assertIsNone(bot.parse_update(message("a cat"), set()))
 
     def test_plain_text_is_a_portrait_post(self):
-        self.assertEqual(self.parse(" reading a book "), ("7", "tall", "reading a book"))
+        self.assertEqual(self.parse(" reading a book "), bot.Order("reading a book", "tall"))
 
     def test_shape_commands(self):
-        self.assertEqual(self.parse("/tall on a beach"), ("7", "tall", "on a beach"))
-        self.assertEqual(self.parse("/wide@my_bot hills"), ("7", "wide", "hills"))
-        self.assertEqual(self.parse("/story sunset"), ("7", "story", "sunset"))
-        self.assertEqual(self.parse("/square a cup"), ("7", "square", "a cup"))
+        self.assertEqual(self.parse("/tall on a beach"), bot.Order("on a beach", "tall"))
+        self.assertEqual(self.parse("/wide@my_bot hills"), bot.Order("hills", "wide"))
+        self.assertEqual(self.parse("/story\nsunset"), bot.Order("sunset", "story"))
 
     def test_help_for_empty_and_unknown_input(self):
-        for text in ("/start", "/help", "/tall", "/nope x", ""):
-            self.assertEqual(self.parse(text), ("7", "help", ""))
+        for text in ("/start", "/help", "/tall", "/nope x", "/", ""):
+            self.assertEqual(self.parse(text), bot.Order(reply="help"))
 
     def test_sexual_prompts_are_refused(self):
         for text in (
             "nude portrait", "/tall in a BIKINI", "sexy pose", "two bikinis",
             "without any clothes", "wearing no clothes", "big boobs",
         ):
-            self.assertEqual(self.parse(text), ("7", "blocked", ""))
+            self.assertEqual(self.parse(text), bot.Order(reply="blocked"))
         for text in ("brave hiker, vibrant dress", "colourful clothes, pants, no hat"):
-            self.assertEqual(self.parse(text)[1], "tall")
+            self.assertEqual(self.parse(text).size, "tall")
+
+    def test_replying_to_a_picture_changes_it(self):
+        old = picture("a cat", "wide", 5)
+        self.assertEqual(
+            self.parse("at sunset", reply_to_message=old),
+            bot.Order("a cat", "wide", 5, change="at sunset"),
+        )
+        self.assertEqual(
+            self.parse("/story", reply_to_message=old), bot.Order("a cat", "story", 5)
+        )
+        self.assertEqual(self.parse("naked", reply_to_message=old).reply, "blocked")
+        mine = picture("a cat", "wide", 5, is_bot=False)
+        self.assertEqual(self.parse("a dog", reply_to_message=mine), bot.Order("a dog", "tall"))
+
+    def test_every_picture_button_works(self):
+        markup = bot.picture_buttons("tall", 2**48 - 1)
+        data = [key["callback_data"] for row in markup["inline_keyboard"] for key in row]
+        self.assertTrue(all(len(item.encode()) <= 64 for item in data))
+        orders = [self.tap(item, caption="a cat") for item in data]
+        self.assertEqual(orders, [
+            bot.Order("a cat", "tall"),
+            bot.Order("a cat", "tall", 2**48 - 1, as_file=True),
+            bot.Order("a cat", "square", 2**48 - 1),
+            bot.Order("a cat", "story", 2**48 - 1),
+            bot.Order("a cat", "wide", 2**48 - 1),
+        ])
+
+    def test_every_idea_button_works(self):
+        for row in bot.idea_buttons()["inline_keyboard"]:
+            for key in row:
+                self.assertLessEqual(len(key["callback_data"].encode()), 64)
+                self.assertIn(self.tap(key["callback_data"]).prompt, bot.IDEAS.values())
+
+    def test_buttons_that_cannot_work(self):
+        self.assertEqual(self.tap("tall:5:photo").reply, "lost")
+        self.assertEqual(self.tap("huge:5:photo", caption="a cat").reply, "lost")
+        self.assertEqual(self.tap("idea:gone").reply, "lost")
+        self.assertEqual(self.tap("tall:5:photo", caption="nude").reply, "blocked")
+
+    def test_long_prompts_fit_a_caption(self):
+        self.assertEqual(len(self.parse("a" * 3000).prompt), 1000)
+        self.assertEqual(self.parse("🎨" * 3000).prompt, "🎨" * 500)
 
 
 class GraphTests(unittest.TestCase):
@@ -74,38 +136,79 @@ class TelegramTests(unittest.TestCase):
 
 
 class GeneratorTests(unittest.TestCase):
-    def run_generate(self, server, comfy):
+    def run_generate(self, server, comfy, order=None):
         generator = bot.Generator()
         with (
-            patch.dict("os.environ", LORA_NAME="my.safetensors"),
-            patch("telegram_bot.subprocess.Popen", return_value=server) as popen,
-            patch("telegram_bot.comfy", side_effect=comfy),
-            patch("telegram_bot.telegram") as telegram,
+            patch.dict("os.environ", LORA_NAME="my.safetensors", PROMPT_PREFIX="me, "),
+            patch("telegram_bot.subprocess.Popen", return_value=server),
+            patch("telegram_bot.comfy", side_effect=comfy) as self.comfy,
+            patch("telegram_bot.telegram", return_value={}) as telegram,
         ):
             try:
-                generator.generate.local("7", "a cat", "square")
+                generator.generate.local("7", order or bot.Order("a cat", "square", 5), 9)
             finally:
-                self.popen, self.sent = popen, [call.args[0] for call in telegram.call_args_list]
+                calls = [call.args for call in telegram.call_args_list]
+                self.sent = [args for args in calls if args[0] != "editMessageText"]
+                self.methods = [args[0] for args in self.sent]
+
+    def answers(self, **outputs):
+        history = {"id": {"outputs": outputs, "status": {}}}
+        return [b'{"prompt_id": "id"}', json.dumps(history).encode()]
+
+    def drawing(self):
+        return [*self.answers(save={"images": [{"filename": "a.png"}]}), b"png"]
 
     def test_sends_the_picture(self):
         server = Mock(**{"poll.return_value": None})
-        history = b'{"id": {"outputs": {"save": {"images": [{"filename": "a.png"}]}}}}'
-        self.run_generate(server, [b"{}", b'{"prompt_id": "id"}', history, b"png"])
-        self.assertEqual(self.sent, ["sendPhoto"])
+        self.run_generate(server, [b"{}", *self.drawing()])
+        self.assertEqual(self.methods, ["sendPhoto", "deleteMessage"])
+        _, fields, file = self.sent[0]
+        self.assertEqual((fields["caption"], file), ("a cat", ("photo", b"png")))
+        self.assertIn("square:5:file", fields["reply_markup"])
         server.kill.assert_not_called()
+
+    def test_full_size_is_a_file(self):
+        server = Mock(**{"poll.return_value": None})
+        order = bot.Order("a cat", "square", 5, as_file=True)
+        self.run_generate(server, [b"{}", *self.drawing()], order)
+        self.assertEqual(self.sent[0][0], "sendDocument")
+
+    def test_a_change_rewrites_the_prompt(self):
+        server = Mock(**{"poll.return_value": None})
+        written = self.answers(show={"text": ['"a red\ncat"']})
+        order = bot.Order("a cat", "square", 5, change="red")
+        self.run_generate(server, [b"{}", *written, *self.drawing()], order)
+        self.assertEqual(self.sent[0][1]["caption"], "a red cat")
+        graph = self.comfy.call_args_list[3].args[1]["prompt"]
+        self.assertTrue(graph["text"]["inputs"]["prompt"].startswith("me, a red cat"))
+
+    def test_a_rewritten_prompt_is_checked_too(self):
+        server = Mock(**{"poll.return_value": None})
+        written = self.answers(show={"text": ["a nude cat"]})
+        self.run_generate(server, [b"{}", *written], bot.Order("a cat", change="x"))
+        self.assertEqual(self.methods, ["sendMessage", "deleteMessage"])
+        self.assertEqual(self.sent[0][1]["text"], bot.REPLIES["blocked"])
+
+    def assert_failure_can_be_retried(self, order):
+        self.assertEqual(self.methods, ["sendMessage", "deleteMessage"])
+        fields = self.sent[0][1]
+        data = fields["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        update = tap(data, text=fields["text"])
+        self.assertEqual(bot.parse_update(update, {"7"})[1], order)
 
     def test_failed_start_is_reported_and_not_left_running(self):
         server = Mock(**{"poll.return_value": 1})
         with self.assertRaisesRegex(RuntimeError, "did not start"):
             self.run_generate(server, ConnectionRefusedError())
-        self.assertEqual(self.sent, ["sendMessage"])
+        self.assert_failure_can_be_retried(bot.Order("a cat", "square", 5))
         server.kill.assert_called_once()
 
     def test_hung_comfyui_is_killed(self):
         server = Mock(**{"poll.return_value": None})
+        order = bot.Order("a cat", "square", 5, change="red")
         with self.assertRaises(TimeoutError):
-            self.run_generate(server, [b"{}", TimeoutError()])
-        self.assertEqual(self.sent, ["sendMessage"])
+            self.run_generate(server, [b"{}", TimeoutError()], order)
+        self.assert_failure_can_be_retried(bot.Order("a cat, red", "square", 5))
         server.kill.assert_called_once()
 
 

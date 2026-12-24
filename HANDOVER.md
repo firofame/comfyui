@@ -30,6 +30,12 @@ The user wants pictures that look polished and Instagram-ready. Compared 2026-12
 
 If likeness drops, shorten `STYLE` first. Without the LoRA it pulled faces towards a "model" look.
 
+## Telegram bot changes by reply
+
+- **Appending the change to the prompt**: rejected; additions worked, but "red hijab" after "blue hijab" gave a red top. Rewriting the prompt fixed it, in about 1 second, and also took a change written in Malayalam.
+- **Rewriting with an outside LLM**: not needed, and it would send private prompts to another service.
+- **Weak spot**: removals such as "no book" are only appended, so they may be ignored.
+
 ## Training settings that won
 
 `network: {type: lokr, lokr_full_rank: true, lokr_factor: 4}`, `optimizer: automagic3`, `lr: 1e-4`, `weight_decay: 2e-4`, `timestep_type: sigmoid`, `content_or_style: balanced`, batch 1, resolutions 512 + 768 + 1024, caption dropout 0.05, 2000 steps, model `Comfy-Org/Qwen-Image-2.1` (arch `qwen_image_2`, `convrot8` for transformer and text encoder). Mostly from [a Reddit post](https://www.reddit.com/r/StableDiffusion/comments/1worox0/); the step count and caption dropout are ours.
