@@ -142,7 +142,11 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(graph["sample"], picture["sample"])
         self.assertEqual(graph["v_rgb"]["inputs"]["image"], ["decode", 0])
         self.assertEqual(graph["save"]["class_type"], "SaveVideo")
-        self.assertEqual(graph["v_empty"]["inputs"]["height"], 672)
+        self.assertEqual(graph["v_half"]["inputs"]["height"], 672)
+        # Both passes also end on the picture, which keeps the face from drifting.
+        for name in ("v_half_pinned", "v_full_pinned"):
+            pinned = graph[name]["inputs"]
+            self.assertEqual((pinned["image"], pinned["frame_idx"]), (["v_image", 0], -1))
 
     def test_links_are_valid_and_the_lora_is_used(self):
         graph = bot.build_graph("a cat", "my.safetensors", "tall", 5)
