@@ -15,6 +15,7 @@ import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from typing import NamedTuple
@@ -46,6 +47,15 @@ SIZES = {
 }
 SHAPE_NAMES = {"tall": "📷 Portrait", "square": "⬜ Square", "story": "📱 Story", "wide": "🌄 Wide"}
 DEFAULT_SIZE = "tall"
+# Video sizes: multiples of 64, because the first pass runs at half size.
+VIDEO_SIZES = {
+    "tall": (768, 960),
+    "square": (960, 960),
+    "story": (768, 1344),
+    "wide": (1152, 768),
+}
+VIDEO_FPS = 24
+VIDEO_FRAMES = 5 * VIDEO_FPS + 1
 # Added to every prompt. Describes the photo, not the person, whose look comes from the LoRA.
 STYLE = (
     ". Polished lifestyle photo, professional full-frame camera, soft flattering light, "
@@ -62,6 +72,20 @@ REWRITE = (
     "wins and the old detail goes. Keep every other detail. Reply with only the new description, "
     "in English, on one line.\n\nDescription: {prompt}\nChange: {change}"
 )
+MOTION = (
+    "This photo will become a 5-second video: {prompt}\n\nWrite what happens in it, in English, "
+    "in one or two short sentences: {action}. Do not describe the clothes, the place or the "
+    "camera. Reply with only those sentences."
+)
+ACTION = (
+    "one simple, calm action that fits the photo and keeps the hands away from the face, "
+    "then a look at the camera and a soft smile"
+)
+# A moving camera and a small face both cost likeness.
+VIDEO_STYLE = (
+    " The face and clothes stay the same throughout. Natural, realistic movement. The camera "
+    "stays almost still. Soft ambient sound, no speech, no music."
+)
 # The LoRA is of a real person, so sexual prompts are refused.
 BLOCKED_WORDS = (
     r"nud\w*", "naked", "nsfw", "topless", r"undress\w*", "unclothed",
@@ -76,7 +100,9 @@ HELP = (
     "Describe a picture and I'll make it, for example:\n"
     "blue hijab, reading in a garden, morning light\n\n"
     "✏️ To change a picture, reply to it: red hijab, at sunset\n"
-    "📐 For another shape, start with /square, /story or /wide\n\n"
+    "📐 For another shape, start with /square, /story or /wide\n"
+    "🎬 Animate makes a 5-second video; reply to it to choose what happens: waves hello\n\n"
+    "If you post one, turn on Instagram's AI label.\n\n"
     "Or tap an idea:"
 )
 IDEAS = {
@@ -108,8 +134,8 @@ class Order(NamedTuple):
     prompt: str = ""
     size: str = DEFAULT_SIZE
     seed: int | None = None  # None: a new random picture
-    change: str = ""  # to work into the prompt first
-    as_file: bool = False
+    change: str = ""  # to work into the prompt first, or what happens in a video
+    kind: str = "photo"  # or "file" or "video"
     reply: str = ""
 
 
@@ -121,7 +147,12 @@ def button(text: str, size: str, seed: int | None, kind: str = "photo") -> dict:
 def picture_buttons(size: str, seed: int) -> dict:
     shapes = [button(name, key, seed) for key, name in SHAPE_NAMES.items() if key != size]
     first = [button("🔄 Another", size, None), button("📥 Full size", size, seed, "file")]
-    return {"inline_keyboard": [first, shapes]}
+    animate = [button("🎬 Animate", size, seed, "video")]
+    return {"inline_keyboard": [first, animate, shapes]}
+
+
+def video_buttons(size: str, seed: int) -> dict:
+    return {"inline_keyboard": [[button("🎬 Another take", size, seed, "video")]]}
 
 
 def idea_buttons() -> dict:
@@ -141,11 +172,11 @@ def parse_button(data: str, message: dict) -> Order:
         return Order(prompt) if prompt else Order(reply="lost")
     # A picture has its prompt as the caption; a failure message has it after a blank line.
     prompt = message.get("caption") or (message.get("text") or "").partition("\n\n")[2]
-    match = re.fullmatch(r"(\w+):(new|\d+):(photo|file)", data)
+    match = re.fullmatch(r"(\w+):(new|\d+):(photo|file|video)", data)
     if not prompt or not match or match[1] not in SIZES:
         return Order(reply="lost")
     seed = None if match[2] == "new" else int(match[2])
-    return Order(prompt, match[1], seed, as_file=match[3] == "file")
+    return Order(prompt, match[1], seed, kind=match[3])
 
 
 def parse_text(message: dict) -> Order:
@@ -162,10 +193,11 @@ def parse_text(message: dict) -> Order:
         old = Order(original["caption"])
         for row in (original.get("reply_markup") or {}).get("inline_keyboard", []):
             for key in row:
-                if key.get("callback_data", "").endswith(":file"):
+                if key.get("callback_data", "").endswith((":file", ":video")):
                     old = parse_button(key["callback_data"], original)
         # The same seed keeps the new picture close to the old one.
-        return Order(old.prompt, size or old.size, old.seed, change=trim(text))
+        kind = "video" if original.get("video") else "photo"
+        return Order(old.prompt, size or old.size, old.seed, trim(text), kind)
     return Order(trim(text), size or DEFAULT_SIZE) if text else Order(reply="help")
 
 
@@ -196,14 +228,14 @@ def text_encoder() -> dict:
     )
 
 
-def build_rewrite_graph(prompt: str, change: str) -> dict:
-    """Return a workflow in which the picture model's own text encoder edits the prompt."""
+def build_text_graph(request: str) -> dict:
+    """Return a workflow in which the picture model's own text encoder answers a request."""
     return {
         "clip": text_encoder(),
         "write": node(
             "TextGenerate",
             clip=["clip", 0],
-            prompt=REWRITE.format(prompt=prompt, change=change),
+            prompt=request,
             max_length=400,
             sampling_mode="off",
         ),
@@ -253,8 +285,142 @@ def build_graph(prompt: str, lora: str, size: str, seed: int) -> dict:
     }
 
 
+def build_video_graph(picture: dict, motion: str, size: str, seed: int) -> dict:
+    """Extend a picture workflow so that LTX-2.5 (distilled) animates the picture.
+
+    It makes a half-size video first, then doubles it and refines it in a short second pass.
+    """
+    width, height = VIDEO_SIZES[size]
+
+    def sample(noise_seed: int, sigmas: str, latent: str) -> dict:
+        return {
+            f"{latent}_noise": node("RandomNoise", noise_seed=noise_seed),
+            f"{latent}_sigmas": node("ManualSigmas", sigmas=sigmas),
+            f"{latent}_sample": node(
+                "SamplerCustomAdvanced",
+                noise=[f"{latent}_noise", 0],
+                guider=["v_guider", 0],
+                sampler=["v_sampler", 0],
+                sigmas=[f"{latent}_sigmas", 0],
+                latent_image=[latent, 0],
+            ),
+            f"{latent}_split": node("LTXVSeparateAVLatent", av_latent=[f"{latent}_sample", 0]),
+        }
+
+    def first_frame(latent: str, strength: float) -> dict:
+        return node(
+            "LTXVImgToVideoInplace",
+            vae=["v_vae", 0],
+            image=["v_image", 0],
+            latent=[latent, 0],
+            strength=strength,
+            bypass=False,
+        )
+
+    return {
+        **{name: item for name, item in picture.items() if name != "save"},
+        "v_model": node(
+            "UNETLoader",
+            unet_name="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+            weight_dtype="default",
+        ),
+        "v_clip": node(
+            "CLIPLoader",
+            clip_name="gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+            type="ltxv",
+            device="default",
+        ),
+        "v_vae": node("VAELoader", vae_name="ltx-2.5-video-vae-bf16.safetensors"),
+        "v_audio_vae": node("VAELoader", vae_name="ltx-2.5-audio-vae-bf16.safetensors"),
+        "v_upscaler": node(
+            "LatentUpscaleModelLoader",
+            model_name="ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
+        ),
+        # The picture has an alpha channel, which LTX cannot read.
+        "v_rgb": node("SplitImageWithAlpha", image=["decode", 0]),
+        "v_image": node("LTXVPreprocess", image=["v_rgb", 0], img_compression=18),
+        "v_text": node("CLIPTextEncode", clip=["v_clip", 0], text=motion + VIDEO_STYLE),
+        "v_negative": node("CLIPTextEncode", clip=["v_clip", 0], text="cartoon, video game, ugly"),
+        "v_prompt": node(
+            "LTXVConditioning",
+            positive=["v_text", 0],
+            negative=["v_negative", 0],
+            frame_rate=float(VIDEO_FPS),
+        ),
+        "v_guider": node(
+            "LTXVDualCFGGuider",
+            model=["v_model", 0],
+            positive=["v_prompt", 0],
+            negative=["v_prompt", 1],
+            video_cfg=1.0,
+            audio_cfg=1.0,
+        ),
+        "v_sampler": node("KSamplerSelect", sampler_name="euler_ancestral"),
+        "v_empty": node(
+            "EmptyLTXVLatentVideo",
+            width=width // 2,
+            height=height // 2,
+            length=VIDEO_FRAMES,
+            batch_size=1,
+        ),
+        "v_empty_audio": node(
+            "LTXVEmptyLatentAudio",
+            audio_vae=["v_audio_vae", 0],
+            frames_number=VIDEO_FRAMES,
+            frame_rate=VIDEO_FPS,
+            batch_size=1,
+        ),
+        "v_start": first_frame("v_empty", 0.7),
+        "v_half": node(
+            "LTXVConcatAVLatent", video_latent=["v_start", 0], audio_latent=["v_empty_audio", 0]
+        ),
+        **sample(
+            seed,
+            "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0",
+            "v_half",
+        ),
+        "v_doubled": node(
+            "LTXVLatentUpsampler",
+            samples=["v_half_split", 0],
+            upscale_model=["v_upscaler", 0],
+            vae=["v_vae", 0],
+        ),
+        "v_restart": first_frame("v_doubled", 1.0),
+        "v_full": node(
+            "LTXVConcatAVLatent", video_latent=["v_restart", 0], audio_latent=["v_half_split", 1]
+        ),
+        **sample(seed, "0.85, 0.7250, 0.4219, 0.0", "v_full"),
+        "v_frames": node(
+            "VAEDecodeTiled",
+            samples=["v_full_split", 0],
+            vae=["v_vae", 0],
+            tile_size=512,
+            overlap=64,
+            temporal_size=64,
+            temporal_overlap=16,
+        ),
+        "v_audio": node(
+            "LTXVAudioVAEDecode", samples=["v_full_split", 1], audio_vae=["v_audio_vae", 0]
+        ),
+        "v_video": node(
+            "CreateVideo", images=["v_frames", 0], audio=["v_audio", 0], fps=float(VIDEO_FPS)
+        ),
+        "save": node(
+            "SaveVideo",
+            video=["v_video", 0],
+            filename_prefix="video",
+            format="mp4",
+            **{"format.codec": "h264"},
+        ),
+    }
+
+
 def encode_file(fields: dict, name: str, data: bytes) -> tuple[bytes, str]:
-    """Return a multipart form body with a PNG in the field `name`, and its content type."""
+    """Return a multipart form body with a file in the field `name`, and its content type.
+
+    The file is an MP4 when the field is "video", otherwise a PNG.
+    """
+    filename, mime = ("video.mp4", "video/mp4") if name == "video" else ("picture.png", "image/png")
     boundary = uuid.uuid4().hex
     head = "".join(
         f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
@@ -262,14 +428,14 @@ def encode_file(fields: dict, name: str, data: bytes) -> tuple[bytes, str]:
     )
     head += (
         f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
-        'filename="picture.png"\r\nContent-Type: image/png\r\n\r\n'
+        f'filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'
     )
     body = head.encode() + data + f"\r\n--{boundary}--\r\n".encode()
     return body, f"multipart/form-data; boundary={boundary}"
 
 
 def telegram(method: str, fields: dict, file: tuple[str, bytes] | None = None) -> dict:
-    """Call a Telegram Bot API method, optionally with a PNG as (field name, data)."""
+    """Call a Telegram Bot API method, optionally with a file as (field name, data)."""
     url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/{method}"
     if file is None:
         body, content_type = json.dumps(fields).encode(), "application/json"
@@ -305,7 +471,7 @@ def comfy(path: str, payload: dict | None = None) -> bytes:
 @app.cls(
     image=image.add_local_python_source("main"),
     gpu="L40S",
-    timeout=1500,  # covers start(), rewrite(), render() and the Telegram calls
+    timeout=1500,  # covers start(), write(), one picture or video, and the Telegram calls
     scaledown_window=180,  # stay ready while the user looks at the picture and taps a button
     max_containers=1,
     volumes={MODELS_DIR: models},
@@ -348,16 +514,20 @@ class Generator:
             time.sleep(0.5)
         raise RuntimeError("ComfyUI timed out")
 
-    def rewrite(self, prompt: str, change: str) -> str:
-        """Return the prompt with the change worked in."""
-        text = self.run(build_rewrite_graph(prompt, change))["show"]["text"][0]
-        return trim(" ".join(text.split()).strip('"')) or trim(f"{prompt}, {change}")
+    def write(self, request: str) -> str:
+        """Return the text model's answer on one line."""
+        text = self.run(build_text_graph(request))["show"]["text"][0]
+        return trim(" ".join(text.split()).strip('"'))
 
-    def render(self, prompt: str, size: str, seed: int) -> bytes:
-        """Make one picture and return it as PNG."""
+    def render(self, prompt: str, size: str, seed: int, motion: str = "") -> bytes:
+        """Make one picture and return it as PNG, or with a motion as an MP4 that starts from it."""
+        prompt = os.environ.get("PROMPT_PREFIX", "") + prompt
         graph = build_graph(prompt, os.environ["LORA_NAME"], size, seed)
-        name = self.run(graph)["save"]["images"][0]["filename"]
-        return comfy(f"/view?filename={name}&type=temp")
+        if motion:
+            graph = build_video_graph(graph, motion, size, random.getrandbits(48))
+        file = self.run(graph)["save"]["images"][0]
+        query = {key: file[key] for key in ("filename", "subfolder", "type")}
+        return comfy(f"/view?{urllib.parse.urlencode(query)}")
 
     def stop(self):
         if self.server:
@@ -366,38 +536,50 @@ class Generator:
 
     @modal.method()
     def generate(self, chat_id: str, order: Order, status_id: int | None):
-        """Make a picture and send it, keeping the status message up to date meanwhile."""
+        """Make a picture or video and send it, keeping the status message up to date meanwhile."""
         status = {"chat_id": chat_id, "message_id": status_id}
 
         def show(text: str):
             if status_id:
                 try_telegram("editMessageText", {**status, "text": text})
 
-        prompt, size, change = order.prompt, order.size, order.change
+        prompt, size, change, kind = order.prompt, order.size, order.change, order.kind
+        motion = ""
         seed = random.getrandbits(48) if order.seed is None else order.seed
         try:
             if not self.running():
                 show("☕ Waking up, this takes about a minute…")
             self.start()
-            if change:
+            if kind == "video":
+                show("🎬 Filming, about a minute…")
+                motion = self.write(MOTION.format(prompt=prompt, action=change or ACTION))
+                motion = f"{prompt}. {motion or change}"
+            elif change:
                 show("✏️ Working in your change…")
-                prompt, change = self.rewrite(prompt, change), ""
-            if BLOCKED.search(prompt):
+                rewritten = self.write(REWRITE.format(prompt=prompt, change=change))
+                prompt, change = rewritten or trim(f"{prompt}, {change}"), ""
+            if BLOCKED.search(f"{prompt} {motion}"):
                 telegram("sendMessage", {"chat_id": chat_id, "text": REPLIES["blocked"]})
                 return
-            show("🎨 Drawing…")
-            picture = self.render(os.environ.get("PROMPT_PREFIX", "") + prompt, size, seed)
-            buttons = json.dumps(picture_buttons(size, seed))
-            fields = {"chat_id": chat_id, "caption": prompt, "reply_markup": buttons}
-            if order.as_file:
-                telegram("sendDocument", fields, ("document", picture))
+            if kind != "video":
+                show("🎨 Drawing…")
+            result = self.render(prompt, size, seed, motion)
+            buttons = (video_buttons if kind == "video" else picture_buttons)(size, seed)
+            fields = {"chat_id": chat_id, "caption": prompt, "reply_markup": json.dumps(buttons)}
+            if kind == "video":
+                width, height = VIDEO_SIZES[size]
+                fields |= {"width": width, "height": height, "supports_streaming": "true"}
+                telegram("sendVideo", fields, ("video", result))
+            elif kind == "file":
+                telegram("sendDocument", fields, ("document", result))
             else:
-                telegram("sendPhoto", fields, ("photo", picture))
+                telegram("sendPhoto", fields, ("photo", result))
         except Exception:
             # ComfyUI may be hung or still busy, so the next picture gets a fresh one.
             self.stop()
-            prompt = trim(f"{prompt}, {change}" if change else prompt)
-            retry = button("🔁 Try again", size, seed, "file" if order.as_file else "photo")
+            if kind != "video" and change:
+                prompt = trim(f"{prompt}, {change}")
+            retry = button("🔁 Try again", size, seed, kind)
             text = f"{FAILED}\n\n{prompt}"
             markup = {"inline_keyboard": [[retry]]}
             try_telegram("sendMessage", {"chat_id": chat_id, "text": text, "reply_markup": markup})

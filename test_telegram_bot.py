@@ -75,6 +75,13 @@ class ParseTests(unittest.TestCase):
         mine = picture("a cat", "wide", 5, is_bot=False)
         self.assertEqual(self.parse("a dog", reply_to_message=mine), bot.Order("a dog", "tall"))
 
+    def test_replying_to_a_video_chooses_what_happens(self):
+        old = picture("a cat", "wide", 5) | {"video": {"file_id": "v"}, "reply_markup": bot.video_buttons("wide", 5)}
+        self.assertEqual(
+            self.parse("it jumps", reply_to_message=old),
+            bot.Order("a cat", "wide", 5, "it jumps", "video"),
+        )
+
     def test_every_picture_button_works(self):
         markup = bot.picture_buttons("tall", 2**48 - 1)
         data = [key["callback_data"] for row in markup["inline_keyboard"] for key in row]
@@ -82,7 +89,8 @@ class ParseTests(unittest.TestCase):
         orders = [self.tap(item, caption="a cat") for item in data]
         self.assertEqual(orders, [
             bot.Order("a cat", "tall"),
-            bot.Order("a cat", "tall", 2**48 - 1, as_file=True),
+            bot.Order("a cat", "tall", 2**48 - 1, kind="file"),
+            bot.Order("a cat", "tall", 2**48 - 1, kind="video"),
             bot.Order("a cat", "square", 2**48 - 1),
             bot.Order("a cat", "story", 2**48 - 1),
             bot.Order("a cat", "wide", 2**48 - 1),
@@ -106,12 +114,24 @@ class ParseTests(unittest.TestCase):
 
 
 class GraphTests(unittest.TestCase):
-    def test_links_are_valid_and_the_lora_is_used(self):
-        graph = bot.build_graph("a cat", "my.safetensors", "tall", 5)
+    def assert_links_are_valid(self, graph):
         for node in graph.values():
             for value in node["inputs"].values():
                 if isinstance(value, list):
                     self.assertIn(value[0], graph)
+
+    def test_a_video_starts_from_the_same_picture(self):
+        picture = bot.build_graph("a cat", "my.safetensors", "story", 5)
+        graph = bot.build_video_graph(picture, "it jumps", "story", 6)
+        self.assert_links_are_valid(graph)
+        self.assertEqual(graph["sample"], picture["sample"])
+        self.assertEqual(graph["v_rgb"]["inputs"]["image"], ["decode", 0])
+        self.assertEqual(graph["save"]["class_type"], "SaveVideo")
+        self.assertEqual(graph["v_empty"]["inputs"]["height"], 672)
+
+    def test_links_are_valid_and_the_lora_is_used(self):
+        graph = bot.build_graph("a cat", "my.safetensors", "tall", 5)
+        self.assert_links_are_valid(graph)
         self.assertEqual(graph["lora"]["inputs"]["lora_name"], "my.safetensors")
         self.assertEqual(graph["cache"]["inputs"]["model"], ["lora", 0])
         self.assertEqual(graph["latent"]["inputs"]["height"], 1280)
@@ -120,6 +140,9 @@ class GraphTests(unittest.TestCase):
     def test_sizes_are_multiples_of_32(self):
         for width, height in bot.SIZES.values():
             self.assertEqual((width % 32, height % 32), (0, 0))
+        self.assertEqual(bot.VIDEO_SIZES.keys(), bot.SIZES.keys())
+        for width, height in bot.VIDEO_SIZES.values():
+            self.assertEqual((width % 64, height % 64), (0, 0))
 
 
 class TelegramTests(unittest.TestCase):
@@ -156,7 +179,8 @@ class GeneratorTests(unittest.TestCase):
         return [b'{"prompt_id": "id"}', json.dumps(history).encode()]
 
     def drawing(self):
-        return [*self.answers(save={"images": [{"filename": "a.png"}]}), b"png"]
+        file = {"filename": "a.png", "subfolder": "", "type": "temp"}
+        return [*self.answers(save={"images": [file]}), b"png"]
 
     def test_sends_the_picture(self):
         server = Mock(**{"poll.return_value": None})
@@ -169,13 +193,25 @@ class GeneratorTests(unittest.TestCase):
 
     def test_full_size_is_a_file(self):
         server = Mock(**{"poll.return_value": None})
-        order = bot.Order("a cat", "square", 5, as_file=True)
+        order = bot.Order("a cat", "square", 5, kind="file")
         self.run_generate(server, [b"{}", *self.drawing()], order)
         method, fields, file = self.sent[0]
         self.assertEqual((method, file), ("sendDocument", ("document", b"png")))
         # So that a reply to the file can change the picture too.
         self.assertEqual(fields["caption"], "a cat")
         self.assertIn("square:5:file", fields["reply_markup"])
+
+    def test_a_video_is_sent_with_its_motion(self):
+        server = Mock(**{"poll.return_value": None})
+        written = self.answers(show={"text": ["It waves."]})
+        order = bot.Order("a cat", "story", 5, "waves", "video")
+        self.run_generate(server, [b"{}", *written, *self.drawing()], order)
+        method, fields, file = self.sent[0]
+        self.assertEqual((method, file), ("sendVideo", ("video", b"png")))
+        self.assertEqual((fields["caption"], fields["height"]), ("a cat", 1344))
+        graph = self.comfy.call_args_list[3].args[1]["prompt"]
+        self.assertTrue(graph["v_text"]["inputs"]["text"].startswith("a cat. It waves. "))
+        self.assertTrue(graph["text"]["inputs"]["prompt"].startswith("me, a cat. "))
 
     def test_a_change_rewrites_the_prompt(self):
         server = Mock(**{"poll.return_value": None})

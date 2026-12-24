@@ -78,6 +78,7 @@ Supported `--subfolder` targets:
 - `controlnet`
 - `clip`
 - `upscale_models`
+- `latent_upscale_models`
 
 ---
 
@@ -122,6 +123,26 @@ added to each prompt.
 Under each picture are buttons for another version, the uncompressed file and other shapes.
 Reply to a picture to change it ("red hijab"): the picture model's own text encoder rewrites
 the prompt, and the same seed keeps the result similar. `/help` offers ideas to tap.
+
+**Animate** turns a picture into a 5-second video with sound, using the distilled LTX-2.5.
+Reply to the video to choose what happens ("waves hello"). It needs these files once:
+
+```bash
+for file in \
+  diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot \
+  text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot \
+  vae/ltx-2.5-video-vae-bf16 vae/ltx-2.5-audio-vae-bf16 \
+  latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0
+do
+  uv run modal run main.py::download_model --repo-id comfyicu/LTX-2.5 \
+    --filename "$file.safetensors" --subfolder "${file%%/*}"
+done
+```
+
+This is an ungated copy of the official `Lightricks/LTX-2.5`. Its
+[licence](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x) allows free use below
+$10M in yearly revenue, asks you to say that videos are AI-made, and forbids impersonating
+people without their consent.
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and install the LoRA with
    `prepare_lora`.
