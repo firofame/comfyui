@@ -53,7 +53,7 @@ The same 29 plus only 5 photos facing the camera (34 in total), same settings. A
 | Step 1500 | 0.74 | 0.77 | |
 | Step 1000 | 0.63 | 0.67 | |
 
-- The owner looked at 14 unlabelled pairs and found both good enough, with no preference. The agent's own picks were 8 ties, 7 old, 1 new, but not blind: it recognised old pictures from the round before.
+- The owner looked at 14 unlabelled pairs and said both are good enough. The agent's own picks were 8 ties, 7 old, 1 new, but not blind: it recognised old pictures from the round before.
 - This fits the guess above that turned and lowered faces did the harm, but the first try also dropped 5 of the 29 photos and added more, so it is not proof.
-- Keep 2000 steps: step 1000 was clearly worse here, although it matched the final step in the first try.
+- Keep 2000 steps: step 1000 was clearly worse here, and no better than the final step in the first try.
 - Don't retrain again on photos picked from the same library. The untested next step is a short photo session made for training: full body and side views, sharp, with a large face.
