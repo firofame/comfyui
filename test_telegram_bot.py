@@ -20,12 +20,14 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(bot.parse_update({"edited_message": {}}, {"7"}))
         self.assertIsNone(bot.parse_update(message("a cat"), set()))
 
-    def test_plain_text_is_a_square_picture(self):
-        self.assertEqual(self.parse(" reading a book "), ("7", "square", "reading a book"))
+    def test_plain_text_is_a_portrait_post(self):
+        self.assertEqual(self.parse(" reading a book "), ("7", "tall", "reading a book"))
 
     def test_shape_commands(self):
         self.assertEqual(self.parse("/tall on a beach"), ("7", "tall", "on a beach"))
         self.assertEqual(self.parse("/wide@my_bot hills"), ("7", "wide", "hills"))
+        self.assertEqual(self.parse("/story sunset"), ("7", "story", "sunset"))
+        self.assertEqual(self.parse("/square a cup"), ("7", "square", "a cup"))
 
     def test_help_for_empty_and_unknown_input(self):
         for text in ("/start", "/help", "/tall", "/nope x", ""):
@@ -38,7 +40,7 @@ class ParseTests(unittest.TestCase):
         ):
             self.assertEqual(self.parse(text), ("7", "blocked", ""))
         for text in ("brave hiker, vibrant dress", "colourful clothes, pants, no hat"):
-            self.assertEqual(self.parse(text)[1], "square")
+            self.assertEqual(self.parse(text)[1], "tall")
 
 
 class GraphTests(unittest.TestCase):
@@ -50,7 +52,12 @@ class GraphTests(unittest.TestCase):
                     self.assertIn(value[0], graph)
         self.assertEqual(graph["lora"]["inputs"]["lora_name"], "my.safetensors")
         self.assertEqual(graph["cache"]["inputs"]["model"], ["lora", 0])
-        self.assertEqual(graph["latent"]["inputs"]["height"], 1216)
+        self.assertEqual(graph["latent"]["inputs"]["height"], 1280)
+        self.assertTrue(graph["text"]["inputs"]["prompt"].startswith("a cat. "))
+
+    def test_sizes_are_multiples_of_32(self):
+        for width, height in bot.SIZES.values():
+            self.assertEqual((width % 32, height % 32), (0, 0))
 
 
 class TelegramTests(unittest.TestCase):

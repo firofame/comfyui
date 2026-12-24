@@ -35,7 +35,24 @@ COMFY_URL = f"http://127.0.0.1:{COMFY_PORT}"
 START_TIMEOUT = 300
 RENDER_TIMEOUT = 480
 
-SIZES = {"square": (1024, 1024), "tall": (832, 1216), "wide": (1216, 832)}
+# Instagram shapes: 4:5 post, square post, 9:16 story and landscape post.
+SIZES = {
+    "tall": (1024, 1280),
+    "square": (1024, 1024),
+    "story": (864, 1536),
+    "wide": (1216, 832),
+}
+DEFAULT_SIZE = "tall"
+# Added to every prompt. Describes the photo, not the person, whose look comes from the LoRA.
+STYLE = (
+    ". Polished lifestyle photo, professional full-frame camera, soft flattering light, "
+    "sharp focus on the subject, clean uncluttered composition, gentle background blur, "
+    "natural skin texture, rich true-to-life colours, magazine-quality editing"
+)
+NEGATIVE = (
+    "blurry, low quality, noisy, harsh flash, washed out, oversaturated, plastic skin, "
+    "cluttered background, distorted hands, extra fingers, text, watermark, logo"
+)
 MAX_PROMPT = 1500
 # The LoRA is of a real person, so sexual prompts are refused.
 BLOCKED_WORDS = (
@@ -50,14 +67,17 @@ BLOCKED = re.compile(rf"\b({'|'.join(BLOCKED_WORDS)})\b", re.IGNORECASE)
 HELP = (
     "Send me a description and I'll make the picture, for example:\n"
     "blue hijab, reading in a garden, morning light\n\n"
-    "/tall description: portrait shape, best for full body\n"
-    "/wide description: landscape shape\n\n"
+    "Pictures come in Instagram's portrait post shape. For another shape:\n"
+    "/square description: square post\n"
+    "/story description: full-screen story or reel cover\n"
+    "/wide description: landscape post\n\n"
     "The first picture takes about a minute while the GPU starts."
 )
 REPLIES = {"help": HELP, "blocked": "I can't make that kind of picture."}
 COMMANDS = {
-    "tall": "Portrait shape, best for full body",
-    "wide": "Landscape shape",
+    "square": "Square post",
+    "story": "Full-screen story or reel cover",
+    "wide": "Landscape post",
     "help": "How to use this bot",
 }
 
@@ -73,7 +93,7 @@ def parse_update(update: dict, allowed: set[str]) -> tuple[str, str, str] | None
     if chat.get("type") != "private" or chat_id not in allowed:
         return None
     text = (message.get("text") or "").strip()
-    size = "square"
+    size = DEFAULT_SIZE
     if text.startswith("/"):
         command, _, text = text.partition(" ")
         size = command[1:].split("@")[0].lower()
@@ -112,8 +132,8 @@ def build_graph(prompt: str, lora: str, size: str, seed: int) -> dict:
         "text": node(
             "TextEncodeQwenImage21",
             clip=["clip", 0],
-            prompt=prompt,
-            negative_prompt="",
+            prompt=prompt + STYLE,
+            negative_prompt=NEGATIVE,
             resolution=1024,
         ),
         "latent": node("EmptyLatentImage", width=width, height=height, batch_size=1),

@@ -116,6 +116,7 @@ or validate LoRA keys against a remote ComfyUI installation.
 an installed Qwen-Image LoRA. It is a separate Modal app, answers only the chat IDs
 you list, refuses sexual prompts with a simple English word filter, and runs a GPU
 only while making pictures (plus 60 idle seconds). Pictures are not kept on Modal.
+They come in Instagram shapes, with a polished photo style (`STYLE`) added to each prompt.
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and install the LoRA with
    `prepare_lora`.
