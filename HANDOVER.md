@@ -22,19 +22,42 @@ Identity LoRA of one adult, 29 photos, trained 2026-12-23 with ostris ai-toolkit
 
 ## Telegram bot picture style
 
-The user wants pictures that look polished and Instagram-ready. Compared 2026-12-24 on 4 scenes, one seed each, with the LoRA switched off, so its effect on likeness is untested:
+The user wants pictures that look polished and Instagram-ready. Compared 2026-12-24 on 4 scenes, one seed each, with the LoRA switched off:
 
 - **No style text (before)**: rejected; flat light and stock-photo colours, and the night scene was too dark.
 - **Style text only**: much better.
 - **Style text plus negative prompt**: chosen; slightly cleaner still.
 
-If likeness drops, shorten `STYLE` first. Without the LoRA it pulled faces towards a "model" look.
+With the LoRA on, likeness held (see the video section). If it drops, shorten `STYLE` first: without the LoRA it pulled faces towards a "model" look.
+
+## Telegram bot random scenes
+
+The user does not like writing prompts and prefers a button that makes something random, so that is the main way to use the bot. A fixed set of six tappable ideas was replaced by random combinations.
 
 ## Telegram bot changes by reply
 
 - **Appending the change to the prompt**: rejected; additions worked, but "red hijab" after "blue hijab" gave a red top. Rewriting the prompt fixed it, in about 1 second, and also took a change written in Malayalam.
 - **Rewriting with an outside LLM**: not needed, and it would send private prompts to another service.
 - **Weak spot**: removals such as "no book" are only appended, so they may be ignored.
+
+## Telegram bot video
+
+The user wants reels to post on Instagram. Researched and tested 2026-12-24.
+
+- **MiniMax H3**: rejected although Reddit and Discord (Banodoco, AI Toolkit) rate it best for keeping a face. Its open-weight licence bans using it or showing its videos in the US, UK, EU and South Korea, so posting publicly breaks it, and Modal runs in the US by default. Its paid API would mean uploading private pictures.
+- **LTX-2.5 distilled**: chosen. About 32 seconds and 2 cents per 5-second clip on a warm L40S. Its licence and Instagram both want AI videos labelled.
+- **Training a video LoRA**: not needed so far. Members of the AI Toolkit Discord train LTX on photos alone, so the picture dataset could be reused if faces need to hold better.
+- **Slow zooms over still pictures**: offered first, dropped once real video worked.
+
+Face match against the real photos (same scoring as above), 7 clips, one take each:
+
+| Shot | Still | During the clip |
+|---|---|---|
+| Close or medium, camera still | 0.71-0.86 | mostly 0.65-0.85, lower only while a hand or cup covers the face |
+| Full body, walking | 0.77 | 0.60-0.70 |
+| Full body at night, camera pushing in | 0.76 | fell to 0.5 and below |
+
+So the prompt asks for a nearly still camera. The new picture style did not cost likeness: its 4 test stills averaged 0.78.
 
 ## Training settings that won
 

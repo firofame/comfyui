@@ -140,7 +140,7 @@ image = (
 def download_model(repo_id: str, filename: str, subfolder: str = "checkpoints"):
     if subfolder not in {
         "checkpoints", "loras", "vae", "diffusion_models", "text_encoders",
-        "controlnet", "clip", "upscale_models",
+        "controlnet", "clip", "upscale_models", "latent_upscale_models",
     }:
         raise ValueError(f"Unsupported model subfolder: {subfolder}")
     download_models(repo_id, [(filename, subfolder)], HUB_CACHE_DIR)
