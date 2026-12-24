@@ -19,7 +19,7 @@ import uuid
 
 import modal
 
-from main import image, models
+from main import MODELS_DIR, image, models
 
 APP_NAME = "comfyui-telegram"
 app = modal.App(APP_NAME)
@@ -30,16 +30,23 @@ web_image = (
     .add_local_python_source("main")
 )
 
-COMFY = "http://127.0.0.1:8188"
+COMFY_PORT = "8188"
+COMFY_URL = f"http://127.0.0.1:{COMFY_PORT}"
+START_TIMEOUT = 300
+RENDER_TIMEOUT = 480
+
 SIZES = {"square": (1024, 1024), "tall": (832, 1216), "wide": (1216, 832)}
 MAX_PROMPT = 1500
 # The LoRA is of a real person, so sexual prompts are refused.
-BLOCKED = re.compile(
-    r"\b(nud\w*|naked|nsfw|topless|undress\w*|unclothed|lingerie|bikinis?|underwear|bras?"
-    r"|pant(?:y|ies)|thongs?|(?:no|without)(?: \w+)? cloth(?:es|ing)|bare[- ]?(?:chest|breast)\w*"
-    r"|sex\w*|erotic\w*|porn\w*|seductive\w*|sensual\w*|cleavage|breasts?|boob\w*|nipples?|genital\w*|fetish\w*)\b",
-    re.IGNORECASE,
+BLOCKED_WORDS = (
+    r"nud\w*", "naked", "nsfw", "topless", r"undress\w*", "unclothed",
+    "lingerie", "bikinis?", "underwear", "bras?", "pant(?:y|ies)", "thongs?",
+    r"(?:no|without)(?: \w+)? cloth(?:es|ing)", r"bare[- ]?(?:chest|breast)\w*",
+    r"sex\w*", r"erotic\w*", r"porn\w*", r"seductive\w*", r"sensual\w*",
+    "cleavage", "breasts?", r"boob\w*", "nipples?", r"genital\w*", r"fetish\w*",
 )
+BLOCKED = re.compile(rf"\b({'|'.join(BLOCKED_WORDS)})\b", re.IGNORECASE)
+
 HELP = (
     "Send me a description and I'll make the picture, for example:\n"
     "blue hijab, reading in a garden, morning light\n\n"
@@ -47,6 +54,12 @@ HELP = (
     "/wide description: landscape shape\n\n"
     "The first picture takes about a minute while the GPU starts."
 )
+REPLIES = {"help": HELP, "blocked": "I can't make that kind of picture."}
+COMMANDS = {
+    "tall": "Portrait shape, best for full body",
+    "wide": "Landscape shape",
+    "help": "How to use this bot",
+}
 
 
 def parse_update(update: dict, allowed: set[str]) -> tuple[str, str, str] | None:
@@ -72,12 +85,13 @@ def parse_update(update: dict, allowed: set[str]) -> tuple[str, str, str] | None
     return chat_id, size, text[:MAX_PROMPT]
 
 
+def node(class_type: str, **inputs) -> dict:
+    return {"class_type": class_type, "inputs": inputs}
+
+
 def build_graph(prompt: str, lora: str, size: str, seed: int) -> dict:
+    """Return the ComfyUI workflow; ["name", n] links to output n of that node."""
     width, height = SIZES[size]
-
-    def node(class_type, **inputs):
-        return {"class_type": class_type, "inputs": inputs}
-
     return {
         "model": node(
             "UNETLoader",
@@ -122,22 +136,28 @@ def build_graph(prompt: str, lora: str, size: str, seed: int) -> dict:
     }
 
 
+def encode_photo(fields: dict, photo: bytes) -> tuple[bytes, str]:
+    """Return a multipart form body with the photo, and its content type."""
+    boundary = uuid.uuid4().hex
+    head = "".join(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
+        for key, value in fields.items()
+    )
+    head += (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; '
+        'filename="image.png"\r\nContent-Type: image/png\r\n\r\n'
+    )
+    body = head.encode() + photo + f"\r\n--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
 def telegram(method: str, fields: dict, photo: bytes | None = None) -> dict:
+    """Call a Telegram Bot API method."""
     url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/{method}"
     if photo is None:
         body, content_type = json.dumps(fields).encode(), "application/json"
     else:
-        boundary = uuid.uuid4().hex
-        parts = [
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
-            for key, value in fields.items()
-        ]
-        parts.append(
-            f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; '
-            'filename="image.png"\r\nContent-Type: image/png\r\n\r\n'
-        )
-        body = "".join(parts).encode() + photo + f"\r\n--{boundary}--\r\n".encode()
-        content_type = f"multipart/form-data; boundary={boundary}"
+        body, content_type = encode_photo(fields, photo)
     request = urllib.request.Request(url, body, {"Content-Type": content_type})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -149,9 +169,11 @@ def telegram(method: str, fields: dict, photo: bytes | None = None) -> dict:
 
 
 def comfy(path: str, payload: dict | None = None) -> bytes:
+    """Call the local ComfyUI server: GET, or POST when there is a payload."""
     data = None if payload is None else json.dumps(payload).encode()
-    with urllib.request.urlopen(urllib.request.Request(COMFY + path, data), timeout=30) as r:
-        return r.read()
+    request = urllib.request.Request(COMFY_URL + path, data)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return response.read()
 
 
 @app.cls(
@@ -160,7 +182,7 @@ def comfy(path: str, payload: dict | None = None) -> bytes:
     timeout=960,  # covers start(), render() and the Telegram calls
     scaledown_window=60,
     max_containers=1,
-    volumes={"/root/ComfyUI/models": models},
+    volumes={MODELS_DIR: models},
     secrets=[secret],
 )
 class Generator:
@@ -168,12 +190,13 @@ class Generator:
 
     # Not a modal.enter hook: Modal restarts containers that fail there forever, on a paid GPU.
     def start(self):
+        """Start ComfyUI and wait until it answers, unless it is already running."""
         if self.server and self.server.poll() is None:
             return
         self.server = subprocess.Popen(
-            ["python", "main.py", "--port", "8188"], cwd="/root/ComfyUI"
+            ["python", "main.py", "--port", COMFY_PORT], cwd="/root/ComfyUI"
         )
-        deadline = time.monotonic() + 300
+        deadline = time.monotonic() + START_TIMEOUT
         while True:
             try:
                 comfy("/system_stats")
@@ -184,9 +207,10 @@ class Generator:
                 time.sleep(1)
 
     def render(self, prompt: str, size: str) -> bytes:
+        """Make one picture and return it as PNG."""
         graph = build_graph(prompt, os.environ["LORA_NAME"], size, random.getrandbits(48))
         prompt_id = json.loads(comfy("/prompt", {"prompt": graph}))["prompt_id"]
-        deadline = time.monotonic() + 480
+        deadline = time.monotonic() + RENDER_TIMEOUT
         while time.monotonic() < deadline:
             entry = json.loads(comfy(f"/history/{prompt_id}")).get(prompt_id)
             if entry:
@@ -198,21 +222,23 @@ class Generator:
             time.sleep(0.5)
         raise RuntimeError("ComfyUI timed out")
 
+    def stop(self):
+        if self.server:
+            self.server.kill()
+            self.server.wait()
+
     @modal.method()
     def generate(self, chat_id: str, prompt: str, size: str):
+        """Make a picture and send it to the chat."""
         try:
             self.start()
             picture = self.render(os.environ.get("PROMPT_PREFIX", "") + prompt, size)
             telegram("sendPhoto", {"chat_id": chat_id}, picture)
         except Exception:
             # ComfyUI may be hung or still busy, so the next picture gets a fresh one.
-            if self.server:
-                self.server.kill()
-                self.server.wait()
-            telegram(
-                "sendMessage",
-                {"chat_id": chat_id, "text": "Sorry, that one failed. Please try again."},
-            )
+            self.stop()
+            text = "Sorry, that one failed. Please try again."
+            telegram("sendMessage", {"chat_id": chat_id, "text": text})
             raise
 
 
@@ -236,7 +262,7 @@ def webhook():
             return {}
         chat_id, action, prompt = parsed
         # Returning a method in the reply makes Telegram run it, with no extra request.
-        text = {"help": HELP, "blocked": "I can't make that kind of picture."}.get(action)
+        text = REPLIES.get(action)
         if text is None:
             await Generator().generate.spawn.aio(chat_id, prompt, action)
             text = "On it 🎨"
@@ -247,6 +273,7 @@ def webhook():
 
 @app.function(image=web_image, secrets=[secret])
 def set_webhook():
+    """Point Telegram at the deployed webhook and fill the bot's command menu."""
     url = modal.Function.from_name(APP_NAME, "webhook").get_web_url()
     telegram(
         "setWebhook",
@@ -257,14 +284,6 @@ def set_webhook():
             "drop_pending_updates": True,
         },
     )
-    telegram(
-        "setMyCommands",
-        {
-            "commands": [
-                {"command": "tall", "description": "Portrait shape, best for full body"},
-                {"command": "wide", "description": "Landscape shape"},
-                {"command": "help", "description": "How to use this bot"},
-            ]
-        },
-    )
+    commands = [{"command": name, "description": text} for name, text in COMMANDS.items()]
+    telegram("setMyCommands", {"commands": commands})
     print("Webhook set")
