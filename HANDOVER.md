@@ -96,12 +96,12 @@ Nothing below has been run here. It comes from a few members of the AI Toolkit D
 | Distillation handling | contrastive guidance, target 3.5, no training adapter |
 | Steps | 2000, batch 1 |
 
-- **Our additions, not from that member**: the pruned int8 weights (they trained unquantized), 512+768+1024 pixels, and `num_frames: 1` with `auto_frame_count: false` (a guide reports that photos are not found otherwise).
+- **Our additions, not from that member**: keeping the transformer in int8 (they had its quantization off), 512+768+1024 pixels, and `num_frames: 1` with `auto_frame_count: false` (a guide reports that photos are not found otherwise, though the 0.14.6 source loads them either way).
 - **Ref2V, not the first-frame version (`fl2va`)**: the same member saw the face drift when training or rendering with `fl2va`, and none with Ref2V. Ref2V takes the picture as a reference, not as the first frame, so the bot's video workflow would have to change.
 - **Reported to go badly**: 300 photos with default settings (likeness only around step 5000, and prompts were then ignored), 200 video clips at 512 pixels (style learned, face not), and 4500-6500 steps with `shift` timesteps (stuck at about 70% likeness).
 - **Conflicting advice**: one member says LoKr is bad for H3. Others say one reference photo in Ref2V already gives about 95% likeness, so test that without a LoRA first; it may make training unnecessary.
 - **Before switching the bot**: compare face match with the LTX clips above.
-- **Blocker**: this month's Modal credit is nearly used up. A new Modal workspace refuses every GPU until a payment card is added, even with free credit; the workspace the bot runs in has no default card and still gets GPUs, capped at $30 a month.
+- **Blocker**: this month's Modal credit is nearly used up. A new Modal workspace refuses every GPU until a payment card is added, even with free credit, so stay in the one the bot runs in.
 
 ## Training settings that won
 
