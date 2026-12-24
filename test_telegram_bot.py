@@ -171,7 +171,11 @@ class GeneratorTests(unittest.TestCase):
         server = Mock(**{"poll.return_value": None})
         order = bot.Order("a cat", "square", 5, as_file=True)
         self.run_generate(server, [b"{}", *self.drawing()], order)
-        self.assertEqual(self.sent[0][0], "sendDocument")
+        method, fields, file = self.sent[0]
+        self.assertEqual((method, file), ("sendDocument", ("document", b"png")))
+        # So that a reply to the file can change the picture too.
+        self.assertEqual(fields["caption"], "a cat")
+        self.assertIn("square:5:file", fields["reply_markup"])
 
     def test_a_change_rewrites_the_prompt(self):
         server = Mock(**{"poll.return_value": None})

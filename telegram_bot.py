@@ -305,7 +305,7 @@ def comfy(path: str, payload: dict | None = None) -> bytes:
 @app.cls(
     image=image.add_local_python_source("main"),
     gpu="L40S",
-    timeout=960,  # covers start(), render() and the Telegram calls
+    timeout=1500,  # covers start(), rewrite(), render() and the Telegram calls
     scaledown_window=180,  # stay ready while the user looks at the picture and taps a button
     max_containers=1,
     volumes={MODELS_DIR: models},
@@ -387,11 +387,11 @@ class Generator:
                 return
             show("🎨 Drawing…")
             picture = self.render(os.environ.get("PROMPT_PREFIX", "") + prompt, size, seed)
+            buttons = json.dumps(picture_buttons(size, seed))
+            fields = {"chat_id": chat_id, "caption": prompt, "reply_markup": buttons}
             if order.as_file:
-                telegram("sendDocument", {"chat_id": chat_id}, ("document", picture))
+                telegram("sendDocument", fields, ("document", picture))
             else:
-                buttons = json.dumps(picture_buttons(size, seed))
-                fields = {"chat_id": chat_id, "caption": prompt, "reply_markup": buttons}
                 telegram("sendPhoto", fields, ("photo", picture))
         except Exception:
             # ComfyUI may be hung or still busy, so the next picture gets a fresh one.
