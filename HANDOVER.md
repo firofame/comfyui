@@ -20,6 +20,16 @@ Identity LoRA of one adult, 29 photos, trained 2026-12-23 with ostris ai-toolkit
 - **A bigger GPU than the L40S**: training used 22-24 GB at 99-100% load, so more memory would not help. A 24 GB card is too tight. Not benchmarked. Runs cost roughly $1.50-4 each.
 - **Discord instead of Telegram for the bot**: Telegram is simpler to set up for a private bot.
 
+## Telegram bot picture style
+
+The user wants pictures that look polished and Instagram-ready. Compared 2026-12-24 on 4 scenes, one seed each, with the LoRA switched off, so its effect on likeness is untested:
+
+- **No style text (before)**: rejected; flat light and stock-photo colours, and the night scene was too dark.
+- **Style text only**: much better.
+- **Style text plus negative prompt**: chosen; slightly cleaner still.
+
+If likeness drops, shorten `STYLE` first. Without the LoRA it pulled faces towards a "model" look.
+
 ## Training settings that won
 
 `network: {type: lokr, lokr_full_rank: true, lokr_factor: 4}`, `optimizer: automagic3`, `lr: 1e-4`, `weight_decay: 2e-4`, `timestep_type: sigmoid`, `content_or_style: balanced`, batch 1, resolutions 512 + 768 + 1024, caption dropout 0.05, 2000 steps, model `Comfy-Org/Qwen-Image-2.1` (arch `qwen_image_2`, `convrot8` for transformer and text encoder). Mostly from [a Reddit post](https://www.reddit.com/r/StableDiffusion/comments/1worox0/); the step count and caption dropout are ours.
