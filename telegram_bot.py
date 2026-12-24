@@ -58,13 +58,15 @@ VIDEO_FPS = 24
 VIDEO_FRAMES = 5 * VIDEO_FPS + 1
 # Added to every prompt. Describes the photo, not the person, whose look comes from the LoRA.
 STYLE = (
-    ". Polished lifestyle photo, professional full-frame camera, soft flattering light, "
-    "sharp focus on the subject, clean uncluttered composition, gentle background blur, "
-    "natural skin texture, rich true-to-life colours, magazine-quality editing"
+    ". Bright, airy lifestyle photo, 85mm lens, soft light from one side, face well lit and in "
+    "sharp focus, softly blurred uncluttered background, natural skin texture, "
+    "fresh true-to-life colours"
 )
 NEGATIVE = (
-    "blurry, low quality, noisy, harsh flash, washed out, oversaturated, plastic skin, "
-    "cluttered background, distorted hands, extra fingers, text, watermark, logo"
+    "blurry, low quality, noisy, harsh flash, underexposed, face in shadow, blank white sky, "
+    "washed out, oversaturated, plastic skin, stiff pose, wide open mouth, short sleeves, "
+    "bare forearms, sheer fabric, cluttered background, distorted hands, extra fingers, text, "
+    "watermark, logo"
 )
 MAX_PROMPT = 1000  # a caption holds 1024
 MAX_CAPTION = 1024  # Telegram's limit
@@ -79,8 +81,8 @@ MOTION = (
     "camera. Reply with only those sentences."
 )
 ACTION = (
-    "one simple, calm action that fits the photo and keeps the hands away from the face, "
-    "then a look at the camera and a soft smile"
+    "she stays where she is and slowly continues the small action already in the photo, with "
+    "her hands below her chin, then looks at the camera with a small smile"
 )
 # A moving camera and a small face both cost likeness.
 VIDEO_STYLE = (
@@ -110,32 +112,111 @@ SURPRISES = {"🎲 New picture": "photo", "🎬 New video": "video"}
 KEYBOARD = {"keyboard": [[{"text": name} for name in SURPRISES]], "resize_keyboard": True}
 KEYBOARD["is_persistent"] = True
 
-# A random scene takes one from each list. Close shots keep the face best in videos.
+# A random scene takes one item from FRAMINGS, a look and a scene from the same set, and one of
+# MOODS; repeated lines are more likely. Close shots keep the face best.
 FRAMINGS = {
-    "photo": ("close-up portrait", "waist-up photo", "waist-up photo", "full body photo"),
-    "video": ("waist-up photo",),
+    "photo": (
+        "chest-up portrait, face large in the frame, body turned slightly to one side",
+        "chest-up portrait, face large in the frame, body turned slightly to one side",
+        "waist-up photo, slightly off-centre, body at a relaxed angle",
+        "waist-up photo, slightly off-centre, body at a relaxed angle",
+        "waist-up photo, slightly off-centre, body at a relaxed angle",
+        "three-quarter length photo, body at a relaxed angle",
+    ),
+    "video": ("waist-up photo, hands in view, body turned slightly to one side",),
 }
-COLOURS = (
-    "white", "cream", "beige", "light pink", "dusty rose", "sky blue", "navy", "emerald green",
-    "olive green", "lavender", "maroon", "mustard yellow", "light grey", "black",
+MOODS = (
+    "looking at the camera with a soft closed-mouth smile",
+    "looking at the camera with a soft closed-mouth smile",
+    "looking at the camera, calm and relaxed",
+    "glancing to one side with a small smile",
+    "a small natural laugh, eyes smiling",
 )
-OUTFITS = (
-    "long flowing dress", "elegant abaya", "long wool coat", "linen shirt and long skirt",
-    "knitted cardigan over a long dress", "blazer and wide trousers", "embroidered kaftan",
-    "denim jacket over a long dress", "salwar kameez",
+# Every garment has its own colour, or the model paints the whole outfit like the hijab.
+INDOOR_LOOKS = (
+    "mocha jersey hijab, oatmeal knitted cardigan over a loose ivory dress",
+    "white cotton hijab, loose dusty blue linen dress with long sleeves",
+    "olive green modal hijab, loose cream knitted jumper with long sleeves",
+    "dusty rose modal hijab, warm grey cardigan over a loose white blouse",
 )
-PLACES = (
-    "sitting in a cosy cafe with a coffee", "reading in a sunny garden",
-    "on a beach at sunset", "on a rooftop with city lights at night",
-    "under cherry blossom trees", "in a park with golden autumn leaves",
-    "in a bookshop, holding a book", "arranging flowers at a kitchen table",
-    "by a window on a rainy day with a cup of tea", "in a lavender field in the late afternoon",
-    "on a balcony full of plants in the morning light", "by a mountain lake in soft mist",
-    "at a colourful flower market", "baking in a bright kitchen", "in a quiet library",
-    "on a wooden bridge in a forest", "in a living room with fairy lights",
-    "in a field of sunflowers", "in an old town street at golden hour", "at a picnic in a park",
+INDOOR_SCENES = (
+    ("sitting at a cafe table by a large window, both hands around a ceramic cup, soft daylight "
+     "from the side, warm wood interior behind"),
+    ("at a kitchen counter, placing white tulips in a glass vase, morning window light from the "
+     "side, plain pale cupboards behind"),
+    ("sitting on a linen sofa with an open book on the lap, one hand on the page, late afternoon "
+     "window light, plain warm wall behind"),
+    ("beside a tall window on a rainy day, holding a mug at chest height, cool soft window light, "
+     "one warm lamp far behind"),
+    ("watering a potted plant on a windowsill with a small metal can, bright morning side light, "
+     "plain white wall behind"),
+    ("in a quiet library, one hand resting on a wooden shelf, soft window light from the side, "
+     "wooden shelves far behind"),
 )
-MOODS = ("smiling softly", "laughing", "calm and thoughtful", "with a warm smile")
+SUNNY_LOOKS = (
+    "ivory modal hijab, loose powder blue cotton dress with long sleeves",
+    "sand cotton hijab, loose white linen shirt with long sleeves and a tan skirt",
+    "pale pink modal hijab, loose ivory dress with long sleeves",
+    "soft blue modal hijab, loose cream linen abaya",
+)
+SUNNY_SCENES = (
+    ("sitting on a stone garden bench, holding a small bunch of white daisies in the lap, morning "
+     "sun through leaves, fresh greenery behind"),
+    ("under a blossoming cherry tree, one hand lightly touching a low branch, bright open shade, "
+     "pale blossom behind"),
+    ("in a lavender field, holding a few lavender stems at waist height, low golden sun from "
+     "behind, soft purple rows behind"),
+    ("on a quiet beach, holding a straw bag in both hands, warm low sun from the side, calm sea "
+     "behind"),
+    ("on a balcony with potted olive trees, both hands resting on the railing, early morning side "
+     "light, hazy rooftops behind"),
+    ("in front of a flower stall, holding a paper-wrapped bunch of cream roses, bright shade, "
+     "green stems behind"),
+)
+COOL_LOOKS = (
+    "cream wool hijab, camel wool coat over a chocolate brown dress",
+    "soft grey jersey hijab, navy wool coat over a cream knitted jumper",
+    "burgundy modal hijab, beige trench coat over a cream knitted jumper",
+)
+COOL_SCENES = (
+    ("on a park path in autumn, both hands around a plain paper cup, low golden sun from behind, "
+     "amber trees behind"),
+    ("beside a mountain lake, hands loosely clasped, soft misty morning light, green pine slopes "
+     "behind"),
+    ("on a wooden bridge in a forest, one hand resting on the rail, soft light through tall trees, "
+     "sunlit green forest behind"),
+    ("in a quiet old street, one hand resting on a stone wall, late afternoon side light, "
+     "warm stone houses behind"),
+    ("holding a plain clear umbrella in light rain, soft grey daylight, wet street with blurred "
+     "warm shop lights behind"),
+    ("sitting on a wooden park bench, holding one golden leaf in the lap, late afternoon side "
+     "light, golden trees behind"),
+)
+DRESSY_LOOKS = (
+    "champagne chiffon hijab, flowing emerald green kaftan with fine gold embroidery",
+    "pearl grey chiffon hijab, flowing black abaya with silver embroidered cuffs",
+    "dusty mauve chiffon hijab, loose ivory salwar kameez with fine mauve embroidery",
+)
+DRESSY_SCENES = (
+    ("in an arched stone courtyard, one hand resting on a column, golden hour side light, pale "
+     "arches behind"),
+    ("sitting in a velvet armchair in an elegant lounge, hands resting in the lap, warm lamp light "
+     "from the side, cream panelled wall behind"),
+    ("on a marble staircase, one hand on the banister, soft daylight from a tall window, pale "
+     "stone wall behind"),
+    ("at a dinner table by a window just after sunset, both hands around a small tea glass, warm "
+     "lamp light on the face, blue evening window behind"),
+    ("beside a garden arch of white roses, holding a small clutch bag in both hands, soft evening "
+     "sun from the side, green hedge behind"),
+    ("on a terrace just after sunset, holding a small glowing lantern at waist height, warm light "
+     "on the face, dusky blue sky behind"),
+)
+SETS = (
+    (INDOOR_LOOKS, INDOOR_SCENES),
+    (SUNNY_LOOKS, SUNNY_SCENES),
+    (COOL_LOOKS, COOL_SCENES),
+    (DRESSY_LOOKS, DRESSY_SCENES),
+)
 REPLIES = {
     "help": HELP,
     "blocked": "I can't make that kind of picture.",
@@ -183,10 +264,8 @@ def video_buttons(size: str, seed: int) -> dict:
 
 def surprise(kind: str) -> Order:
     """Return an order for a random scene."""
-    framing, colour, outfit, place, mood = map(
-        random.choice, (FRAMINGS[kind], COLOURS, OUTFITS, PLACES, MOODS)
-    )
-    prompt = f"{framing}, {colour} hijab, {outfit}, {place}, {mood}"
+    looks, scenes = random.choice(SETS)
+    prompt = ", ".join(map(random.choice, (FRAMINGS[kind], looks, scenes, MOODS)))
     return Order(prompt, "story" if kind == "video" else DEFAULT_SIZE, kind=kind)
 
 

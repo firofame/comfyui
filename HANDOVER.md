@@ -34,6 +34,14 @@ With the LoRA on, likeness held (see the video section). If it drops, shorten `S
 
 The user does not like writing prompts and prefers a button that makes something random, so that is the main way to use the bot. A fixed set of six tappable ideas was replaced by random combinations.
 
+The user asked for an aesthetic expert (2026-12-24); an agent acting as art director reviewed 8 random pictures. What changed, tested with the same seeds:
+
+- **Colour, clothes and place drawn independently**: rejected; the whole outfit took the hijab's colour, and clothes clashed with the place. Now complete outfits are grouped with scenes that suit them, and each scene has its own light and something for the hands to do.
+- **"laughing"**: rejected, it gave a wide, shouting mouth. **"full body"** was dropped from random scenes because small faces lose likeness.
+- **"dark ... behind", "natural contrast", "flat light" as a negative**: rejected; pictures became moody and the face too dark. Bright wording fixed it.
+- Face match: 0.82 before (8 pictures), 0.82 with the dark version (8), 0.84 with the bright version (5). About 5 of the 24 scenes have been looked at in the final version; remove any that keep failing.
+- One video with the new `ACTION` (rainy window, holding a mug): natural movement, face match 0.56-0.86 over the clip, lowest while drinking from the mug.
+
 ## Telegram bot changes by reply
 
 - **Appending the change to the prompt**: rejected; additions worked, but "red hijab" after "blue hijab" gave a red top. Rewriting the prompt fixed it, in about 1 second, and also took a change written in Malayalam.
