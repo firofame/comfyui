@@ -111,7 +111,8 @@ class ParseTests(unittest.TestCase):
         self.assertIn("hijab", self.tap("idea:📖 Garden").prompt)
 
     def test_no_random_scene_is_blocked(self):
-        for options in (*bot.FRAMINGS.values(), bot.COLOURS, bot.OUTFITS, bot.PLACES, bot.MOODS):
+        lists = (*bot.FRAMINGS.values(), *(part for pair in bot.SETS for part in pair), bot.MOODS)
+        for options in lists:
             self.assertIsNone(bot.BLOCKED.search(", ".join(options)))
 
     def test_buttons_that_cannot_work(self):
