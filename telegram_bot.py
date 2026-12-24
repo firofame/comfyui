@@ -81,13 +81,14 @@ MOTION = (
     "camera. Reply with only those sentences."
 )
 ACTION = (
-    "she stays where she is and slowly continues the small action already in the photo, with "
-    "her hands below her chin, then looks at the camera with a small smile"
+    "she keeps her pose, her hands and her gentle expression, looking the same way with her eyes "
+    "open, while one small thing beside or behind her moves softly, such as leaves, steam, rain or "
+    "light"
 )
-# A moving camera and a small face both cost likeness.
+# Likeness drops when the camera moves, the face is small, or hands come near the face.
 VIDEO_STYLE = (
-    " The face and clothes stay the same throughout. Natural, realistic movement. The camera "
-    "stays almost still. Soft ambient sound, no speech, no music."
+    " Her face, hair and clothes stay exactly the same throughout. Slow, natural, realistic "
+    "movement. The camera does not move. Soft ambient sound, no speech, no music."
 )
 # The LoRA is of a real person, so sexual prompts are refused.
 BLOCKED_WORDS = (
@@ -408,33 +409,64 @@ def build_video_graph(picture: dict, motion: str, size: str, seed: int) -> dict:
     """Extend a picture workflow so that LTX-2.5 (distilled) animates the picture.
 
     It makes a half-size video first, then doubles it and refines it in a short second pass.
+    Both passes start and end on the picture, so that the face cannot drift away from it.
     """
     width, height = VIDEO_SIZES[size]
+    audio = {"v_half": ["v_empty_audio", 0], "v_full": ["v_half_split", 1]}
 
     def sample(noise_seed: int, sigmas: str, latent: str) -> dict:
+        """Denoise a video whose first frame is the picture, and pin its last frame too."""
         return {
+            f"{latent}_start": node(
+                "LTXVImgToVideoInplace",
+                vae=["v_vae", 0],
+                image=["v_image", 0],
+                latent=[latent, 0],
+                strength=1.0,
+                bypass=False,
+            ),
+            f"{latent}_pinned": node(
+                "LTXVAddGuide",
+                positive=["v_prompt", 0],
+                negative=["v_prompt", 1],
+                vae=["v_vae", 0],
+                latent=[f"{latent}_start", 0],
+                image=["v_image", 0],
+                frame_idx=-1,
+                strength=1.0,
+            ),
+            f"{latent}_av": node(
+                "LTXVConcatAVLatent",
+                video_latent=[f"{latent}_pinned", 2],
+                audio_latent=audio[latent],
+            ),
+            f"{latent}_guider": node(
+                "LTXVDualCFGGuider",
+                model=["v_model", 0],
+                positive=[f"{latent}_pinned", 0],
+                negative=[f"{latent}_pinned", 1],
+                video_cfg=1.0,
+                audio_cfg=1.0,
+            ),
             f"{latent}_noise": node("RandomNoise", noise_seed=noise_seed),
             f"{latent}_sigmas": node("ManualSigmas", sigmas=sigmas),
             f"{latent}_sample": node(
                 "SamplerCustomAdvanced",
                 noise=[f"{latent}_noise", 0],
-                guider=["v_guider", 0],
+                guider=[f"{latent}_guider", 0],
                 sampler=["v_sampler", 0],
                 sigmas=[f"{latent}_sigmas", 0],
-                latent_image=[latent, 0],
+                latent_image=[f"{latent}_av", 0],
             ),
             f"{latent}_split": node("LTXVSeparateAVLatent", av_latent=[f"{latent}_sample", 0]),
+            # The pinned frame was added after the last one; this takes it off again.
+            f"{latent}_done": node(
+                "LTXVCropGuides",
+                positive=[f"{latent}_pinned", 0],
+                negative=[f"{latent}_pinned", 1],
+                latent=[f"{latent}_split", 0],
+            ),
         }
-
-    def first_frame(latent: str, strength: float) -> dict:
-        return node(
-            "LTXVImgToVideoInplace",
-            vae=["v_vae", 0],
-            image=["v_image", 0],
-            latent=[latent, 0],
-            strength=strength,
-            bypass=False,
-        )
 
     return {
         **{name: item for name, item in picture.items() if name != "save"},
@@ -466,16 +498,8 @@ def build_video_graph(picture: dict, motion: str, size: str, seed: int) -> dict:
             negative=["v_negative", 0],
             frame_rate=float(VIDEO_FPS),
         ),
-        "v_guider": node(
-            "LTXVDualCFGGuider",
-            model=["v_model", 0],
-            positive=["v_prompt", 0],
-            negative=["v_prompt", 1],
-            video_cfg=1.0,
-            audio_cfg=1.0,
-        ),
         "v_sampler": node("KSamplerSelect", sampler_name="euler_ancestral"),
-        "v_empty": node(
+        "v_half": node(
             "EmptyLTXVLatentVideo",
             width=width // 2,
             height=height // 2,
@@ -489,29 +513,21 @@ def build_video_graph(picture: dict, motion: str, size: str, seed: int) -> dict:
             frame_rate=VIDEO_FPS,
             batch_size=1,
         ),
-        "v_start": first_frame("v_empty", 0.7),
-        "v_half": node(
-            "LTXVConcatAVLatent", video_latent=["v_start", 0], audio_latent=["v_empty_audio", 0]
-        ),
         **sample(
             seed,
             "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0",
             "v_half",
         ),
-        "v_doubled": node(
+        "v_full": node(
             "LTXVLatentUpsampler",
-            samples=["v_half_split", 0],
+            samples=["v_half_done", 2],
             upscale_model=["v_upscaler", 0],
             vae=["v_vae", 0],
-        ),
-        "v_restart": first_frame("v_doubled", 1.0),
-        "v_full": node(
-            "LTXVConcatAVLatent", video_latent=["v_restart", 0], audio_latent=["v_half_split", 1]
         ),
         **sample(seed, "0.85, 0.7250, 0.4219, 0.0", "v_full"),
         "v_frames": node(
             "VAEDecodeTiled",
-            samples=["v_full_split", 0],
+            samples=["v_full_done", 2],
             vae=["v_vae", 0],
             tile_size=512,
             overlap=64,

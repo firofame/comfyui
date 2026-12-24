@@ -54,7 +54,7 @@ The user wants reels to post on Instagram. Researched and tested 2026-12-24.
 
 - **MiniMax H3**: rejected although Reddit and Discord (Banodoco, AI Toolkit) rate it best for keeping a face. Its open-weight licence bans using it or showing its videos in the US, UK, EU and South Korea, so posting publicly breaks it, and Modal runs in the US by default. Its paid API would mean uploading private pictures.
 - **LTX-2.5 distilled**: chosen. About 32 seconds and 2 cents per 5-second clip on a warm L40S. Its licence and Instagram both want AI videos labelled.
-- **Training a video LoRA**: not needed so far. Members of the AI Toolkit Discord train LTX on photos alone, so the picture dataset could be reused if faces need to hold better.
+- **Training a video LoRA**: not done yet, see below. Members of the AI Toolkit Discord train LTX on photos alone, so the picture dataset could be reused if faces need to hold better.
 - **Slow zooms over still pictures**: offered first, dropped once real video worked.
 
 Face match against the real photos (same scoring as above), 7 clips, one take each:
@@ -64,6 +64,18 @@ Face match against the real photos (same scoring as above), 7 clips, one take ea
 | Close or medium, camera still | 0.71-0.86 | mostly 0.65-0.85, lower only while a hand or cup covers the face |
 | Full body, walking | 0.77 | 0.60-0.70 |
 | Full body at night, camera pushing in | 0.76 | fell to 0.5 and below |
+
+The user then found the face inconsistent (2026-12-24): in a random clip she lifted flowers to her chin and smiled, and ended up looking like someone else. Fixed by pinning the picture as the last frame too, in both passes (as in ComfyUI's first-and-last-frame template), and by asking for a still pose instead of an action:
+
+| Clip | Before, during the clip | After |
+|---|---|---|
+| Rainy window, same picture | 0.56-0.77 | 0.70-0.85 |
+| Lavender field, different picture | 0.63-0.80 | 0.72-0.85 |
+
+- What is left comes mostly from smiling, looking down and closed eyes. A petal also crossed her cheek. `ACTION` was reworded against closed eyes and things in front of her after these runs; that wording has **not been run yet**. Nor has a chosen action ("waves hello") with the pinned last frame.
+- **"Chest-up portrait" for videos**: no gain; the 9:16 picture came out waist-up anyway.
+- The clip now ends as it starts, so it loops.
+- **Next step if faces must hold during bigger movements**: train a video LoRA on the picture dataset. Not started; this month's Modal credit is nearly used up.
 
 So the prompt asks for a nearly still camera. The new picture style did not cost likeness: its 4 test stills averaged 0.78.
 
