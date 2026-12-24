@@ -67,6 +67,7 @@ NEGATIVE = (
     "cluttered background, distorted hands, extra fingers, text, watermark, logo"
 )
 MAX_PROMPT = 1000  # a caption holds 1024
+MAX_CAPTION = 1024  # Telegram's limit
 REWRITE = (
     "Rewrite this photo description so that it includes the change. If they conflict, the change "
     "wins and the old detail goes. Keep every other detail. Reply with only the new description, "
@@ -140,6 +141,10 @@ class Order(NamedTuple):
 
 
 # The bot stores nothing: a picture's caption is its prompt, and its buttons hold shape and seed.
+# A video's caption also has what was asked to happen in it, after this mark.
+ACTION_MARK = "\n\n🎬 "
+
+
 def button(text: str, size: str, seed: int | None, kind: str = "photo") -> dict:
     return {"text": text, "callback_data": f"{size}:{'new' if seed is None else seed}:{kind}"}
 
@@ -160,9 +165,18 @@ def idea_buttons() -> dict:
     return {"inline_keyboard": [ideas[i : i + 2] for i in range(0, len(ideas), 2)]}
 
 
-def trim(text: str) -> str:
-    """Cut to MAX_PROMPT the way Telegram counts, in UTF-16 units."""
-    return text.strip().encode("utf-16-le")[: MAX_PROMPT * 2].decode("utf-16-le", "ignore")
+def trim(text: str, limit: int = MAX_PROMPT) -> str:
+    """Cut to a length the way Telegram counts, in UTF-16 units."""
+    return text.strip().encode("utf-16-le")[: limit * 2].decode("utf-16-le", "ignore")
+
+
+def join_action(prompt: str, action: str) -> str:
+    return trim(f"{prompt}{ACTION_MARK}{action}", MAX_CAPTION) if action else prompt
+
+
+def split_action(caption: str) -> tuple[str, str]:
+    prompt, _, action = caption.partition(ACTION_MARK)
+    return prompt, action
 
 
 def parse_button(data: str, message: dict) -> Order:
@@ -176,7 +190,8 @@ def parse_button(data: str, message: dict) -> Order:
     if not prompt or not match or match[1] not in SIZES:
         return Order(reply="lost")
     seed = None if match[2] == "new" else int(match[2])
-    return Order(prompt, match[1], seed, kind=match[3])
+    prompt, action = split_action(prompt)
+    return Order(prompt, match[1], seed, action if match[3] == "video" else "", match[3])
 
 
 def parse_text(message: dict) -> Order:
@@ -190,14 +205,14 @@ def parse_text(message: dict) -> Order:
         text = rest[0] if rest else ""
     original = message.get("reply_to_message") or {}
     if original.get("caption") and (original.get("from") or {}).get("is_bot") and (text or size):
-        old = Order(original["caption"])
+        old = Order(split_action(original["caption"])[0])
         for row in (original.get("reply_markup") or {}).get("inline_keyboard", []):
             for key in row:
                 if key.get("callback_data", "").endswith((":file", ":video")):
                     old = parse_button(key["callback_data"], original)
         # The same seed keeps the new picture close to the old one.
         kind = "video" if original.get("video") else "photo"
-        return Order(old.prompt, size or old.size, old.seed, trim(text), kind)
+        return Order(old.prompt, size or old.size, old.seed, trim(text) or old.change, kind)
     return Order(trim(text), size or DEFAULT_SIZE) if text else Order(reply="help")
 
 
@@ -567,6 +582,7 @@ class Generator:
             buttons = (video_buttons if kind == "video" else picture_buttons)(size, seed)
             fields = {"chat_id": chat_id, "caption": prompt, "reply_markup": json.dumps(buttons)}
             if kind == "video":
+                fields["caption"] = join_action(prompt, change)
                 width, height = VIDEO_SIZES[size]
                 fields |= {"width": width, "height": height, "supports_streaming": "true"}
                 telegram("sendVideo", fields, ("video", result))
@@ -577,7 +593,9 @@ class Generator:
         except Exception:
             # ComfyUI may be hung or still busy, so the next picture gets a fresh one.
             self.stop()
-            if kind != "video" and change:
+            if kind == "video":
+                prompt = join_action(prompt, change)
+            elif change:
                 prompt = trim(f"{prompt}, {change}")
             retry = button("🔁 Try again", size, seed, kind)
             text = f"{FAILED}\n\n{prompt}"

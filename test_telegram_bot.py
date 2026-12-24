@@ -76,10 +76,16 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(self.parse("a dog", reply_to_message=mine), bot.Order("a dog", "tall"))
 
     def test_replying_to_a_video_chooses_what_happens(self):
-        old = picture("a cat", "wide", 5) | {"video": {"file_id": "v"}, "reply_markup": bot.video_buttons("wide", 5)}
+        old = picture(bot.join_action("a cat", "it naps"), "wide", 5)
+        old |= {"video": {"file_id": "v"}, "reply_markup": bot.video_buttons("wide", 5)}
         self.assertEqual(
             self.parse("it jumps", reply_to_message=old),
             bot.Order("a cat", "wide", 5, "it jumps", "video"),
+        )
+        # A new shape alone keeps what happens.
+        self.assertEqual(
+            self.parse("/story", reply_to_message=old),
+            bot.Order("a cat", "story", 5, "it naps", "video"),
         )
 
     def test_every_picture_button_works(self):
@@ -111,6 +117,9 @@ class ParseTests(unittest.TestCase):
     def test_long_prompts_fit_a_caption(self):
         self.assertEqual(len(self.parse("a" * 3000).prompt), 1000)
         self.assertEqual(self.parse("🎨" * 3000).prompt, "🎨" * 500)
+        caption = bot.join_action("a" * 1000, "b" * 1000)
+        self.assertEqual(len(caption.encode("utf-16-le")), 2048)
+        self.assertEqual(bot.split_action(caption)[0], "a" * 1000)
 
 
 class GraphTests(unittest.TestCase):
@@ -208,7 +217,10 @@ class GeneratorTests(unittest.TestCase):
         self.run_generate(server, [b"{}", *written, *self.drawing()], order)
         method, fields, file = self.sent[0]
         self.assertEqual((method, file), ("sendVideo", ("video", b"png")))
-        self.assertEqual((fields["caption"], fields["height"]), ("a cat", 1344))
+        self.assertEqual((fields["caption"], fields["height"]), ("a cat\n\n🎬 waves", 1344))
+        retake = json.loads(fields["reply_markup"])["inline_keyboard"][0][0]["callback_data"]
+        update = tap(retake, caption=fields["caption"])
+        self.assertEqual(bot.parse_update(update, {"7"})[1], order)
         graph = self.comfy.call_args_list[3].args[1]["prompt"]
         self.assertTrue(graph["v_text"]["inputs"]["text"].startswith("a cat. It waves. "))
         self.assertTrue(graph["text"]["inputs"]["prompt"].startswith("me, a cat. "))
@@ -250,6 +262,13 @@ class GeneratorTests(unittest.TestCase):
             self.run_generate(server, [b"{}", TimeoutError()], order)
         self.assert_failure_can_be_retried(bot.Order("a cat, red", "square", 5))
         server.kill.assert_called_once()
+
+    def test_a_failed_video_keeps_what_happens(self):
+        server = Mock(**{"poll.return_value": None})
+        order = bot.Order("a cat", "square", 5, "waves", "video")
+        with self.assertRaises(TimeoutError):
+            self.run_generate(server, [b"{}", TimeoutError()], order)
+        self.assert_failure_can_be_retried(order)
 
 
 if __name__ == "__main__":
