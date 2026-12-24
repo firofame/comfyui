@@ -42,3 +42,18 @@ Retrained 2026-12-23 with the same settings and only the photos changed: 24 of t
 - The new model turned the face away or hid it more often: one full-body picture was from behind, another had the face covered. Likely cause, not proven: many added photos had a turned or lowered face, and the full-body ones had faces only 110-180 px wide.
 - Next time, add only a few photos at once, favour ones facing the camera with a large face, and keep profiles rare.
 - Always use two seed sets: between them the 29-photo model's average moved by 0.03 and its full-body average by 0.08; the 40-photo model's full-body average moved by 0.29.
+
+### Second try: 5 camera-facing photos added, no better
+
+The same 29 plus only 5 photos facing the camera (34 in total), same settings. A draw, so the 29-photo model stays installed.
+
+| Checkpoint | Seed set 1 | Seed set 2 | Full body (1 / 2) |
+|---|---|---|---|
+| Final step (2000) | 0.76 | 0.77 | 0.74 / 0.69 |
+| Step 1500 | 0.74 | 0.77 | |
+| Step 1000 | 0.63 | 0.67 | |
+
+- The owner looked at 14 unlabelled pairs and said both are good enough. The agent's own picks were 8 ties, 7 old, 1 new, but not blind: it recognised old pictures from the round before.
+- This fits the guess above that turned and lowered faces did the harm, but the first try also dropped 5 of the 29 photos and added more, so it is not proof.
+- Keep 2000 steps: step 1000 was clearly worse here, and no better than the final step in the first try.
+- Don't retrain again on photos picked from the same library. The untested next step is a short photo session made for training: full body and side views, sharp, with a large face.
