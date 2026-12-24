@@ -52,7 +52,7 @@ The user asked for an aesthetic expert (2026-12-24); an agent acting as art dire
 
 The user wants reels to post on Instagram. Researched and tested 2026-12-24.
 
-- **MiniMax H3**: rejected although Reddit and Discord (Banodoco, AI Toolkit) rate it best for keeping a face. Its open-weight licence bans using it or showing its videos in the US, UK, EU and South Korea, so posting publicly breaks it, and Modal runs in the US by default. Its paid API would mean uploading private pictures.
+- **MiniMax H3**: rejected at first (reopened later the same day, see the next section) although Reddit and Discord (Banodoco, AI Toolkit) rate it best for keeping a face. Its open-weight licence bans using it or showing its videos in the US, UK, EU and South Korea, so posting publicly breaks it, and Modal runs in the US by default. Its paid API would mean uploading private pictures.
 - **LTX-2.5 distilled**: chosen. About 32 seconds and 2 cents per 5-second clip on a warm L40S. Its licence and Instagram both want AI videos labelled.
 - **Training a video LoRA**: not done yet, see below. Members of the AI Toolkit Discord train LTX on photos alone, so the picture dataset could be reused if faces need to hold better.
 - **Slow zooms over still pictures**: offered first, dropped once real video worked.
@@ -75,9 +75,33 @@ The user then found the face inconsistent (2026-12-24): in a random clip she lif
 - What is left comes mostly from smiling, looking down and closed eyes. A petal also crossed her cheek. `ACTION` was reworded against closed eyes and things in front of her after these runs; that wording has **not been run yet**. Nor has a chosen action ("waves hello") with the pinned last frame.
 - **"Chest-up portrait" for videos**: no gain; the 9:16 picture came out waist-up anyway.
 - The clip now ends as it starts, so it loops.
-- **Next step if faces must hold during bigger movements**: train a video LoRA on the picture dataset. Not started; this month's Modal credit is nearly used up.
+- **Next step if faces must hold during bigger movements**: train a video LoRA on the picture dataset, now planned on MiniMax H3 (next section).
 
 So the prompt asks for a nearly still camera. The new picture style did not cost likeness: its 4 test stills averaged 0.78.
+
+## Video LoRA on MiniMax H3 (not trained yet)
+
+On 2026-12-24 the user chose H3 over LTX for a video LoRA of the same person. The videos stay private, so the ban on showing them in some countries matters less. The licence also bans running the model there, so the plan is Modal's `region="ap"` (1.15x price), stopping if it lands in South Korea.
+
+Nothing below has been run here. It comes from a few members of the AI Toolkit Discord and from the ai-toolkit 0.14.6 source.
+
+**Settings to try first**, from a member who reported near-100% likeness after about 50 epochs on 20 photos, without video or audio:
+
+| Setting | Value |
+|---|---|
+| Model | `minimax_h3_ref2va`, `Comfy-Org/MiniMax-H3` |
+| Network | LoKr, factor 4 |
+| Optimizer | `automagic3`, learning rate 1e-4, weight decay 1e-4 |
+| Timesteps | `sigmoid`, balanced |
+| Distillation handling | contrastive guidance, target 3.5, no training adapter |
+| Steps | 2000, batch 1 |
+
+- **Our additions, not from that member**: keeping the transformer in int8 (they had its quantization off), 512+768+1024 pixels, and `num_frames: 1` with `auto_frame_count: false` (a guide reports that photos are not found otherwise, though the 0.14.6 source loads them either way).
+- **Ref2V, not the first-frame version (`fl2va`)**: the same member saw the face drift when training or rendering with `fl2va`, and none with Ref2V. Ref2V takes the picture as a reference, not as the first frame, so the bot's video workflow would have to change.
+- **Reported to go badly**: 300 photos with default settings (likeness only around step 5000, and prompts were then ignored), 200 video clips at 512 pixels (style learned, face not), and 4500-6500 steps with `shift` timesteps (stuck at about 70% likeness).
+- **Conflicting advice**: one member says LoKr is bad for H3. Others say one reference photo in Ref2V already gives about 95% likeness, so test that without a LoRA first; it may make training unnecessary.
+- **Before switching the bot**: compare face match with the LTX clips above.
+- **Blocker**: this month's Modal credit is nearly used up. A new Modal workspace refuses every GPU until a payment card is added, even with free credit, so stay in the one the bot runs in.
 
 ## Training settings that won
 
