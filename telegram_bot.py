@@ -98,23 +98,44 @@ BLOCKED_WORDS = (
 BLOCKED = re.compile(rf"\b({'|'.join(BLOCKED_WORDS)})\b", re.IGNORECASE)
 
 HELP = (
-    "Describe a picture and I'll make it, for example:\n"
-    "blue hijab, reading in a garden, morning light\n\n"
-    "✏️ To change a picture, reply to it: red hijab, at sunset\n"
-    "📐 For another shape, start with /square, /story or /wide\n"
-    "🎬 Animate makes a 5-second video; reply to it to choose what happens: waves hello\n\n"
-    "If you post one, turn on Instagram's AI label.\n\n"
-    "Or tap an idea:"
+    "Tap a button below and I'll invent a scene:\n"
+    "🎲 New picture\n"
+    "🎬 New video, 5 seconds, in reel shape\n\n"
+    "Under each picture you can get another version, animate it or change its shape.\n\n"
+    "You can also describe your own picture, or reply to one to change it: red hijab\n\n"
+    "If you post a video, turn on Instagram's AI label."
 )
-IDEAS = {
-    "📖 Garden": "blue hijab, reading in a garden, morning light",
-    "☕ Café": "cream hijab, sitting in a cosy cafe with coffee, smiling",
-    "🌅 Beach": "white hijab, flowing dress, walking on a beach at sunset, full body",
-    "🏙 City night": "black hijab, on a rooftop, city lights at night",
-    "🌸 Blossoms": "pink hijab, under cherry blossom trees, spring",
-    "🍂 Autumn": "brown hijab, long beige coat, park with golden autumn leaves",
+# These buttons stay at the bottom of the chat; tapping one sends its text.
+SURPRISES = {"🎲 New picture": "photo", "🎬 New video": "video"}
+KEYBOARD = {"keyboard": [[{"text": name} for name in SURPRISES]], "resize_keyboard": True}
+KEYBOARD["is_persistent"] = True
+
+# A random scene takes one from each list. Close shots keep the face best in videos.
+FRAMINGS = {
+    "photo": ("close-up portrait", "waist-up photo", "waist-up photo", "full body photo"),
+    "video": ("waist-up photo",),
 }
-SURPRISE = "🎲 Surprise me"
+COLOURS = (
+    "white", "cream", "beige", "light pink", "dusty rose", "sky blue", "navy", "emerald green",
+    "olive green", "lavender", "maroon", "mustard yellow", "light grey", "black",
+)
+OUTFITS = (
+    "long flowing dress", "elegant abaya", "long wool coat", "linen shirt and long skirt",
+    "knitted cardigan over a long dress", "blazer and wide trousers", "embroidered kaftan",
+    "denim jacket over a long dress", "salwar kameez",
+)
+PLACES = (
+    "sitting in a cosy cafe with a coffee", "reading in a sunny garden",
+    "on a beach at sunset", "on a rooftop with city lights at night",
+    "under cherry blossom trees", "in a park with golden autumn leaves",
+    "in a bookshop, holding a book", "arranging flowers at a kitchen table",
+    "by a window on a rainy day with a cup of tea", "in a lavender field in the late afternoon",
+    "on a balcony full of plants in the morning light", "by a mountain lake in soft mist",
+    "at a colourful flower market", "baking in a bright kitchen", "in a quiet library",
+    "on a wooden bridge in a forest", "in a living room with fairy lights",
+    "in a field of sunflowers", "in an old town street at golden hour", "at a picnic in a park",
+)
+MOODS = ("smiling softly", "laughing", "calm and thoughtful", "with a warm smile")
 REPLIES = {
     "help": HELP,
     "blocked": "I can't make that kind of picture.",
@@ -125,7 +146,7 @@ COMMANDS = {
     "square": "Square post",
     "story": "Full-screen story or reel cover",
     "wide": "Landscape post",
-    "help": "Ideas and how to use this bot",
+    "help": "How to use this bot",
 }
 
 
@@ -160,9 +181,13 @@ def video_buttons(size: str, seed: int) -> dict:
     return {"inline_keyboard": [[button("🎬 Another take", size, seed, "video")]]}
 
 
-def idea_buttons() -> dict:
-    ideas = [{"text": name, "callback_data": f"idea:{name}"} for name in (*IDEAS, SURPRISE)]
-    return {"inline_keyboard": [ideas[i : i + 2] for i in range(0, len(ideas), 2)]}
+def surprise(kind: str) -> Order:
+    """Return an order for a random scene."""
+    framing, colour, outfit, place, mood = map(
+        random.choice, (FRAMINGS[kind], COLOURS, OUTFITS, PLACES, MOODS)
+    )
+    prompt = f"{framing}, {colour} hijab, {outfit}, {place}, {mood}"
+    return Order(prompt, "story" if kind == "video" else DEFAULT_SIZE, kind=kind)
 
 
 def trim(text: str, limit: int = MAX_PROMPT) -> str:
@@ -180,10 +205,8 @@ def split_action(caption: str) -> tuple[str, str]:
 
 
 def parse_button(data: str, message: dict) -> Order:
-    kind, _, name = data.partition(":")
-    if kind == "idea":
-        prompt = random.choice(list(IDEAS.values())) if name == SURPRISE else IDEAS.get(name)
-        return Order(prompt) if prompt else Order(reply="lost")
+    if data.startswith("idea:"):  # from help messages sent before SURPRISES existed
+        return surprise("photo")
     # A picture has its prompt as the caption; a failure message has it after a blank line.
     prompt = message.get("caption") or (message.get("text") or "").partition("\n\n")[2]
     match = re.fullmatch(r"(\w+):(new|\d+):(photo|file|video)", data)
@@ -196,6 +219,8 @@ def parse_button(data: str, message: dict) -> Order:
 
 def parse_text(message: dict) -> Order:
     text = (message.get("text") or "").strip()
+    if text in SURPRISES:
+        return surprise(SURPRISES[text])
     size = None
     if text.startswith("/"):
         command, *rest = text.split(maxsplit=1)
@@ -636,7 +661,7 @@ def webhook():
             if query:
                 return {**answer, "text": text, "show_alert": True}
             message = {"method": "sendMessage", "chat_id": chat_id, "text": text}
-            return message | ({"reply_markup": idea_buttons()} if order.reply == "help" else {})
+            return message | ({"reply_markup": KEYBOARD} if order.reply == "help" else {})
         status = {"chat_id": chat_id, "text": "⏳ On it…"}
         sent = await asyncio.to_thread(try_telegram, "sendMessage", status)
         status_id = sent.get("result", {}).get("message_id")

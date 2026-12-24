@@ -102,16 +102,21 @@ class ParseTests(unittest.TestCase):
             bot.Order("a cat", "wide", 2**48 - 1),
         ])
 
-    def test_every_idea_button_works(self):
-        for row in bot.idea_buttons()["inline_keyboard"]:
-            for key in row:
-                self.assertLessEqual(len(key["callback_data"].encode()), 64)
-                self.assertIn(self.tap(key["callback_data"]).prompt, bot.IDEAS.values())
+    def test_surprise_buttons_make_random_scenes(self):
+        names = [key["text"] for row in bot.KEYBOARD["keyboard"] for key in row]
+        photo, video = (self.parse(name) for name in names)
+        self.assertEqual((photo.kind, photo.size, photo.seed), ("photo", "tall", None))
+        self.assertEqual((video.kind, video.size, video.seed), ("video", "story", None))
+        self.assertGreater(len({self.parse(names[0]).prompt for _ in range(20)}), 10)
+        self.assertIn("hijab", self.tap("idea:📖 Garden").prompt)
+
+    def test_no_random_scene_is_blocked(self):
+        for options in (*bot.FRAMINGS.values(), bot.COLOURS, bot.OUTFITS, bot.PLACES, bot.MOODS):
+            self.assertIsNone(bot.BLOCKED.search(", ".join(options)))
 
     def test_buttons_that_cannot_work(self):
         self.assertEqual(self.tap("tall:5:photo").reply, "lost")
         self.assertEqual(self.tap("huge:5:photo", caption="a cat").reply, "lost")
-        self.assertEqual(self.tap("idea:gone").reply, "lost")
         self.assertEqual(self.tap("tall:5:photo", caption="nude").reply, "blocked")
 
     def test_long_prompts_fit_a_caption(self):

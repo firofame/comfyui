@@ -122,7 +122,10 @@ added to each prompt.
 
 Under each picture are buttons for another version, the uncompressed file and other shapes.
 Reply to a picture to change it ("red hijab"): the picture model's own text encoder rewrites
-the prompt, and the same seed keeps the result similar. `/help` offers ideas to tap.
+the prompt, and the same seed keeps the result similar.
+
+Two buttons stay at the bottom of the chat, **New picture** and **New video**. Each tap
+combines a random scene from the lists in `telegram_bot.py`, so nobody has to write prompts.
 
 **Animate** turns a picture into a 5-second video with sound, using the distilled LTX-2.5.
 Reply to the video to choose what happens ("waves hello"). It needs these files once:

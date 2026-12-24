@@ -30,6 +30,10 @@ The user wants pictures that look polished and Instagram-ready. Compared 2026-12
 
 With the LoRA on, likeness held (see the video section). If it drops, shorten `STYLE` first: without the LoRA it pulled faces towards a "model" look.
 
+## Telegram bot random scenes
+
+The user does not like writing prompts and prefers a button that makes something random, so that is the main way to use the bot. A fixed set of six tappable ideas was replaced by random combinations.
+
 ## Telegram bot changes by reply
 
 - **Appending the change to the prompt**: rejected; additions worked, but "red hijab" after "blue hijab" gave a red top. Rewriting the prompt fixed it, in about 1 second, and also took a change written in Malayalam.
